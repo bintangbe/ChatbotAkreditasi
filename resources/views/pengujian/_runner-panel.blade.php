@@ -7,6 +7,6 @@
     <div class="h-2 rounded-full bg-brand-50 overflow-hidden">
         <div data-bar class="h-full w-0 bg-brand-600 transition-[width] duration-300"></div>
     </div>
-    <p class="text-xs text-gray-500">Jangan tutup halaman ini. Setiap pertanyaan dikirim dengan sesi n8n baru, jadi jawabannya tidak dipengaruhi pertanyaan sebelumnya.</p>
+    <p class="text-xs text-gray-500">Jangan tutup halaman ini. Setiap pertanyaan dikirim dengan sesi baru, jadi jawabannya tidak dipengaruhi pertanyaan sebelumnya. Jeda antarsoal tidak dihitung sebagai waktu respons.</p>
     <ul data-daftar class="max-h-56 overflow-y-auto space-y-1"></ul>
 </div>

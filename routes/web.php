@@ -76,6 +76,8 @@ Route::middleware('auth')->group(function () {
         Route::post('/pengujian/run', [PengujianController::class, 'startRun'])->name('pengujian.run.start');
         Route::post('/pengujian/run/{run}/tanya', [PengujianController::class, 'askRun'])->name('pengujian.run.ask');
         Route::post('/pengujian/run/{run}/selesai', [PengujianController::class, 'finishRun'])->name('pengujian.run.finish');
+        Route::post('/pengujian/run/{run}/lanjutkan', [PengujianController::class, 'resumeRun'])->name('pengujian.run.resume');
+        Route::post('/pengujian/run/{run}/henti', [PengujianController::class, 'stopRun'])->name('pengujian.run.stop');
         Route::delete('/pengujian/run/{run}', [PengujianController::class, 'destroyRun'])->name('pengujian.run.destroy');
         Route::put('/pengujian/hasil/{result}', [PengujianController::class, 'grade'])->name('pengujian.hasil.grade');
 
