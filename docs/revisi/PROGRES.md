@@ -14,7 +14,7 @@ Acuan tugas: `docs/revisi/PROMPT_REVISI_TANPA_N8N_v2.md`. Kalau sesi terputus, b
 | 5. Status Sistem dan Log Chatbot | Selesai |
 | 6. Perbandingan model | Selesai |
 | 7. Lepas n8n | Selesai |
-| 8. Uji dan bahan buku | Belum |
+| 8. Uji dan bahan buku | Selesai, menunggu run 20 soal per model (BERHENTI 5) |
 
 ---
 
@@ -248,5 +248,23 @@ Dicek di database: chat_logs #226 dan #227 (sumber chat, sukses, Gemini `gemini-
 Yang harus dilakukan pengguna: nonaktifkan (bukan hapus) workflow di n8n; hapus baris `N8N_*` dan `CHATBOT_MESIN` dari `.env`
 (baris tersebut tidak dibaca lagi).
 
+---
+
+## Tahap 8 (22 Desember 2026)
+
+- `php artisan test`: **98 lulus, 1 gagal** (`ExampleTest`). Patokan Tahap 0: 11 lulus, 1 gagal (tes yang sama).
+  `AkurasiBukuTest` dan `HasilUatTest` tetap lulus (10 tes).
+- Uji failover nyata (tanpa mengubah `.env`): `$env:CHATBOT_MODEL_UTAMA=gemini-model-tidak-ada-1`,
+  `$env:CHATBOT_MODEL_CADANGAN=gemini-model-tidak-ada-2`, lalu `chatbot:tanya`. Hasil chat_logs #228: kedua model gagal HTTP 404,
+  `nvidia/nemotron-3-ultra-550b-a55b:free` menjawab (4 panggilan, 1 pencarian, 15.651/447 token, 7,5 detik), `percobaan` berisi 2 kegagalan.
+- `docs/RINGKASAN_REVISI.md` dibuat: tabel node ke kelas, tiga diagram Mermaid, kolom baru untuk ERD, pengaturan yang dipakai,
+  system message final, tabel Black Box (hanya yang dijalankan diisi hasilnya) dan White Box, keterbatasan, catatan hasil iterasi 1.
+
+### Masalah lain yang dicatat (tidak diperbaiki)
+- Jawaban Nemotron (#228) menebalkan nama dokumen (`**1.3 Standar Proses Pembelajaran** (tahun standar 2020, Halaman: 9)`).
+  Pola di `ChatbotService::cariRujukanTerdaftar()` dan `detectRujukan()` tidak mengizinkan `**` antara nama dan kurung, jadi
+  `jumlah_rujukan` = 0 dan `sources` kosong, walaupun daftar Referensi bertautan ada di akhir jawaban.
+  Jawaban Gemini (#226, #227) tidak terpengaruh. Berpengaruh pada `rujukan_aktual` run uji model OpenRouter.
+
 ## Langkah berikutnya
-Tahap 8: uji dan bahan buku (`docs/RINGKASAN_REVISI.md`), lalu BERHENTI 5.
+BERHENTI 5: pengguna menjalankan 20 soal uji untuk tiga model lalu menilai jawabannya.
