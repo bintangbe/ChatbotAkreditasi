@@ -17,12 +17,21 @@ class Document extends Model
         'google_drive_id',
         'google_drive_link',
         'uploaded_by',
+        'drive_md5',
     ];
+
+    // Status basis pengetahuan (Pinecone)
+    public const BASIS_BELUM       = 'belum';
+    public const BASIS_DIMUAT      = 'dimuat';
+    public const BASIS_PERLU_ULANG = 'perlu_ulang';
+    public const BASIS_GAGAL       = 'gagal';
 
     protected function casts(): array
     {
         return [
-            'file_size' => 'integer',
+            'file_size'       => 'integer',
+            'dimuat_pada'     => 'datetime',
+            'jumlah_potongan' => 'integer',
         ];
     }
 
@@ -45,5 +54,31 @@ class Document extends Model
         }
 
         return $bytes . ' B';
+    }
+
+    /**
+     * Gagal       : percobaan muat terakhir gagal (vektor lama, bila ada, tetap dipakai)
+     * Belum       : belum pernah berhasil dimuat
+     * Perlu ulang : file di Drive sudah berubah sejak terakhir dimuat
+     * Dimuat      : isi basis pengetahuan sama dengan file di Drive
+     */
+    public function statusBasis(): string
+    {
+        return match (true) {
+            $this->galat_muat !== null                                              => self::BASIS_GAGAL,
+            $this->md5_dimuat === null                                              => self::BASIS_BELUM,
+            $this->drive_md5 !== null && $this->drive_md5 !== $this->md5_dimuat     => self::BASIS_PERLU_ULANG,
+            default                                                                 => self::BASIS_DIMUAT,
+        };
+    }
+
+    /** Hapus cache PDF pratinjau (storage/app/dokumen) supaya diunduh ulang dari Drive. */
+    public function hapusCachePratinjau(): void
+    {
+        $path = storage_path('app/dokumen/' . $this->google_drive_id . '.pdf');
+
+        if (is_file($path)) {
+            @unlink($path);
+        }
     }
 }

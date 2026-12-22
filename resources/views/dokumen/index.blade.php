@@ -95,9 +95,18 @@
                             <span id="label-sinkron">Sinkronkan Drive</span>
                         </button>
                     </form>
+                    <button id="btn-muat-semua" type="button"
+                            class="inline-flex items-center gap-2 rounded-xl border border-brand-200 text-brand-800 hover:bg-brand-50 disabled:opacity-70 disabled:cursor-not-allowed font-medium px-4 py-2 text-sm whitespace-nowrap"
+                            title="Muat ulang {{ count($idMuatSemua) }} dokumen resmi (config/dokumen.php) ke basis pengetahuan chatbot, satu per satu">
+                        <span id="label-muat-semua">Muat semua ({{ count($idMuatSemua) }})</span>
+                    </button>
                     @endcan
                 </div>
             </div>
+
+            @can('kelola-dokumen')
+            <p id="status-muat" class="hidden px-4 sm:px-5 py-2.5 text-sm border-b border-gray-100 bg-gray-50 text-gray-700" role="status"></p>
+            @endcan
 
             <div class="overflow-x-auto">
                 <table class="w-full text-left text-[14.5px]">
@@ -107,6 +116,7 @@
                             <th class="px-4 py-3 font-semibold whitespace-nowrap">Ukuran</th>
                             <th class="px-4 py-3 font-semibold whitespace-nowrap">Diunggah oleh</th>
                             <th class="px-4 py-3 font-semibold whitespace-nowrap">Waktu</th>
+                            <th class="px-4 py-3 font-semibold whitespace-nowrap">Basis pengetahuan</th>
                             @can('kelola-dokumen')
                                 <th class="px-4 sm:px-5 py-3 font-semibold text-right">Aksi</th>
                             @endcan
@@ -133,9 +143,37 @@
                                     @endif
                                 </td>
                                 <td class="px-4 py-3.5 whitespace-nowrap text-gray-600">{{ $doc->created_at->timezone(config('app.timezone'))->format('d M Y H:i') }}</td>
+                                <td class="px-4 py-3.5 min-w-[180px] text-[13px]">
+                                    @php $dimuatPada = $doc->dimuat_pada?->timezone(config('app.timezone'))->format('d M Y H:i'); @endphp
+                                    @switch($doc->statusBasis())
+                                        @case(\App\Models\Document::BASIS_DIMUAT)
+                                            <span class="inline-block rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 px-2 py-0.5 font-medium">Dimuat</span>
+                                            <p class="mt-1 text-gray-500 whitespace-nowrap">{{ $dimuatPada }} · {{ $doc->jumlah_potongan }} potongan</p>
+                                            @break
+                                        @case(\App\Models\Document::BASIS_PERLU_ULANG)
+                                            <span class="inline-block rounded-full bg-amber-50 text-amber-900 border border-amber-200 px-2 py-0.5 font-medium">Perlu dimuat ulang</span>
+                                            <p class="mt-1 text-gray-500 whitespace-nowrap">File di Drive berubah sejak {{ $dimuatPada }}</p>
+                                            @break
+                                        @case(\App\Models\Document::BASIS_GAGAL)
+                                            <span class="inline-block rounded-full bg-brand-50 text-brand-800 border border-brand-200 px-2 py-0.5 font-medium">Gagal</span>
+                                            <p class="mt-1 text-gray-600 break-words max-w-[280px]" title="{{ $doc->galat_muat }}">{{ \Illuminate\Support\Str::limit($doc->galat_muat, 160) }}</p>
+                                            @if ($dimuatPada)
+                                                <p class="mt-0.5 text-gray-400 whitespace-nowrap">Versi {{ $dimuatPada }} masih dipakai</p>
+                                            @endif
+                                            @break
+                                        @default
+                                            <span class="inline-block rounded-full bg-gray-100 text-gray-600 border border-gray-200 px-2 py-0.5 font-medium">Belum dimuat</span>
+                                    @endswitch
+                                </td>
                                 @can('kelola-dokumen')
                                 <td class="px-4 sm:px-5 py-3.5">
                                     <div class="flex items-center justify-end gap-2 whitespace-nowrap">
+                                        <button type="button"
+                                                class="btn-muat inline-flex items-center gap-1.5 rounded-lg border border-brand-200 text-brand-800 hover:bg-brand-50 disabled:opacity-60 disabled:cursor-not-allowed px-3 py-1.5 text-sm font-medium"
+                                                data-id="{{ $doc->id }}" data-judul="{{ $doc->title }}"
+                                                title="Muat dokumen ini ke basis pengetahuan chatbot">
+                                            Muat
+                                        </button>
                                         <button type="button"
                                                 class="btn-edit inline-flex items-center gap-1.5 rounded-lg border border-brand-200 text-brand-800 hover:bg-brand-50 px-3 py-1.5 text-sm font-medium"
                                                 data-id="{{ $doc->id }}"
@@ -157,7 +195,7 @@
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="5" class="px-5 py-10 text-center text-gray-500">
+                                <td colspan="6" class="px-5 py-10 text-center text-gray-500">
                                     @if ($q !== '')
                                         Tidak ada dokumen yang cocok dengan “{{ $q }}”.
                                     @else
@@ -240,7 +278,7 @@
 
         <h3 class="px-5 py-4 text-[17px] font-semibold border-b border-gray-100">Hapus Dokumen?</h3>
         <div class="px-5 py-5 text-[15px] text-gray-700 space-y-2">
-            <p>Dokumen <strong id="hapus-judul" class="break-words"></strong> akan dihapus <strong>permanen</strong> dari Google Drive dan dari database.</p>
+            <p>Dokumen <strong id="hapus-judul" class="break-words"></strong> akan dihapus <strong>permanen</strong> dari Google Drive, dari database, dan dari basis pengetahuan chatbot.</p>
             <p class="text-sm text-gray-500">Tindakan ini tidak dapat dibatalkan.</p>
         </div>
         <div class="px-5 py-4 border-t border-gray-100 flex justify-end gap-2">
@@ -404,6 +442,65 @@
 
         $('form-hapus').addEventListener('submit', function () {
             kunciTombol($('btn-konfirmasi-hapus'), $('spin-hapus'), $('label-hapus'), 'Menghapus…');
+        });
+    }
+
+    // ===== Muat ke basis pengetahuan =====
+    // Satu dokumen per permintaan (seperti PengujianRunner), jadi tidak butuh queue worker
+    const MUAT_SEMUA = @json($idMuatSemua ?? []);
+    const URL_MUAT   = @json(route('dokumen.muat', ['document' => '__ID__']));
+    const csrf       = document.querySelector('meta[name="csrf-token"]').content;
+    const statusMuat = $('status-muat');
+
+    function tulisStatus(teks) {
+        if (!statusMuat) return;
+        statusMuat.textContent = teks;
+        statusMuat.classList.remove('hidden');
+    }
+
+    async function muatSatu(id) {
+        const res = await fetch(URL_MUAT.replace('__ID__', id), {
+            method: 'POST',
+            headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf },
+        });
+        let data = {};
+        try { data = await res.json(); } catch (e) { /* bukan JSON, mis. halaman error */ }
+        return { ok: res.ok && data.ok, pesan: data.pesan || data.message || ('HTTP ' + res.status) };
+    }
+
+    function kunciSemuaTombolMuat(kunci) {
+        document.querySelectorAll('.btn-muat, #btn-muat-semua').forEach(function (b) { b.disabled = kunci; });
+    }
+
+    document.querySelectorAll('.btn-muat').forEach(function (b) {
+        b.addEventListener('click', async function () {
+            kunciSemuaTombolMuat(true);
+            b.textContent = 'Memuat…';
+            tulisStatus('Memuat "' + b.dataset.judul + '"… Jangan tutup halaman ini. Bisa beberapa menit bila kuota embedding sedang penuh.');
+            const h = await muatSatu(b.dataset.id);
+            tulisStatus((h.ok ? 'Selesai: ' : 'Gagal: ') + h.pesan + ' Memuat ulang halaman…');
+            setTimeout(function () { location.reload(); }, h.ok ? 800 : 2500);
+        });
+    });
+
+    const btnMuatSemua = $('btn-muat-semua');
+    if (btnMuatSemua) {
+        btnMuatSemua.addEventListener('click', async function () {
+            if (!MUAT_SEMUA.length) { tulisStatus('Tidak ada dokumen resmi di tabel. Jalankan Sinkronkan Drive dulu.'); return; }
+            if (!confirm('Muat ulang ' + MUAT_SEMUA.length + ' dokumen ke basis pengetahuan? Jangan tutup halaman sampai selesai.')) return;
+
+            kunciSemuaTombolMuat(true);
+            const gagal = [];
+            for (let i = 0; i < MUAT_SEMUA.length; i++) {
+                const d = MUAT_SEMUA[i];
+                $('label-muat-semua').textContent = 'Memuat ' + (i + 1) + '/' + MUAT_SEMUA.length + '…';
+                tulisStatus('(' + (i + 1) + '/' + MUAT_SEMUA.length + ') Memuat "' + d.judul + '"… Jangan tutup halaman ini.');
+                const h = await muatSatu(d.id);
+                if (!h.ok) gagal.push(d.judul + ': ' + h.pesan);
+            }
+            tulisStatus('Selesai. ' + (MUAT_SEMUA.length - gagal.length) + ' berhasil, ' + gagal.length + ' gagal.'
+                + (gagal.length ? ' ' + gagal.join(' | ') : '') + ' Memuat ulang halaman…');
+            setTimeout(function () { location.reload(); }, gagal.length ? 5000 : 1500);
         });
     }
 

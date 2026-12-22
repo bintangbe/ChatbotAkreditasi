@@ -9,8 +9,8 @@ Acuan tugas: `docs/revisi/PROMPT_REVISI_TANPA_N8N_v2.md`. Kalau sesi terputus, b
 | 0. Amankan dan rencanakan | Selesai (commit `64dcea6` di `main`, branch `revisi-tanpa-n8n`) |
 | 1. Cek semua layanan | Selesai |
 | 2. Tanya-jawab di Laravel | Selesai |
-| 3. Pemuatan dokumen | Belum |
-| 4. Halaman Dokumen | Belum |
+| 3. Pemuatan dokumen | Selesai |
+| 4. Halaman Dokumen | Selesai, menunggu percobaan pengguna di BERHENTI 3 |
 | 5. Status Sistem dan Log Chatbot | Belum |
 | 6. Perbandingan model | Belum |
 | 7. Lepas n8n | Belum |
@@ -156,5 +156,36 @@ Keputusan BERHENTI 2: `CHATBOT_MODEL_OPENROUTER=nvidia/nemotron-3-ultra-550b-a55
 - `ChatLogController` memvalidasi filter `sumber` hanya `chat,uji_akurasi,uji_reliabilitas`; `uji_manual` belum bisa difilter. Ditangani di Tahap 5.
 - Saat Tahap 7 memindah JSON ke `docs/arsip-n8n/`, path di `PromptTest` ikut diperbarui.
 
+---
+
+## Tahap 3 dan 4 (22 Desember 2026)
+
+Satu commit untuk dua tahap karena `DocumentController` berubah di keduanya.
+
+### Tahap 3: pemuatan dokumen
+- `smalot/pdfparser` 2.15 (`composer.json` mencatat `"2.15"`, gaya yang sama dengan `google/apiclient`).
+  Catatan: `composer require` sangat lambat di folder OneDrive (langkah "Generating optimized autoload files" sekitar 30 menit). Percobaan pertama macet di jaringan dan dihentikan; `composer.json`/`.lock` dipulihkan lalu diulang dengan `--no-audit`.
+- `GoogleDriveService::unduh()` (Drive API `alt=media`, bukan cache pratinjau); `md5Checksum` di `listFolderFiles()` dan `update()`.
+- Migrasi `2026_12_22_110000_tambah_kolom_basis_pengetahuan_ke_documents` (sudah dijalankan di MySQL).
+- `MetadataDokumen` (aturan Edit Fields, PerBAN-PT `kriteria_led` = `Tidak diketahui`), `PemuatDokumen`, `dokumen:muat {--semua} {--id=} {--cek}`.
+- `Document::statusBasis()`, `hapusCachePratinjau()`. `DocumentSyncService` menyimpan `drive_md5` dan menghapus cache pratinjau bila md5 berubah; `DocumentController::update` juga saat file diganti.
+- Metadata Pinecone per vektor: 8 field Edit Fields + `loc.pageNumber`, `text`, `id_drive`. `id_drive` tidak dikirim ke model.
+- **Keputusan:** `--semua` dan "Muat semua" hanya memuat dokumen yang terdaftar di `config/dokumen.php` (16 dokumen), sama dengan isi basis pengetahuan versi n8n. Tabel `documents` juga berisi "Laporan Evaluasi Diri 2026.pdf" yang tidak terdaftar; tidak dimuat. Menunggu keputusan pengguna.
+
+Hasil nyata:
+- `--semua --cek`: jumlah halaman ke-16 dokumen **sama persis** dengan tabel acuan, total 255. Tidak ada halaman < 30 karakter, tidak ada halaman > 3.000 karakter, jadi 255 potongan. PDF PerBAN-PT 39 memuat "Halaman dokumen asli" (versi benar).
+- Muat 1.6 dua kali: 14 vektor, tetap 14 (disimpan 14, dihapus 0).
+- Muat semua: 255 potongan, 0 gagal, lima kali HTTP 429 embedding (ditunggu otomatis 1 sampai 59 detik sesuai `retryDelay`). Namespace `laravel-v1` = 255 vektor = 255 potongan tercatat. Namespace bawaan (n8n) tetap 255.
+
+### Tahap 4: halaman Dokumen
+- Kolom "Basis pengetahuan": Belum dimuat / Dimuat (tanggal, potongan) / Perlu dimuat ulang / Gagal (alasan; versi lama tetap dipakai).
+- Tombol "Muat" per dokumen dan "Muat semua (16)": browser memanggil `POST /dokumen/{id}/muat` satu per satu (pola `PengujianRunner`), lalu memuat ulang halaman. Route di grup `peran:administrator` + `can:kelola-dokumen`.
+- Hapus dokumen ikut menghapus vektor berawalan `{idDrive}#`. Kalau Pinecone gagal, dokumen tetap terhapus dan muncul peringatan (flash `peringatan` baru di `layouts/partials/flash`).
+- Belum dicoba di browser oleh pengguna.
+
+### Tes
+`PemuatDokumenTest` (metadata 16 dokumen sesuai tabel acuan, pemecahan teks, simpan-lalu-hapus, muat ulang, PerBAN 39 versi lama), `HalamanDokumenTest`, `SinkronMd5Test`.
+`php artisan test`: **83 lulus, 1 gagal** (`ExampleTest`, patokan).
+
 ## Langkah berikutnya
-Tahap 3: pemuatan dokumen (`smalot/pdfparser`, `GoogleDriveService::unduh()`, `MetadataDokumen`, `PemuatDokumen`, migrasi `documents`, `dokumen:muat`).
+BERHENTI 3: pengguna mengubah `CHATBOT_MESIN=laravel` dan mencoba 5 pertanyaan.
