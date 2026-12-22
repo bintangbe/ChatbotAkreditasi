@@ -2,22 +2,22 @@
 
 /*
 |--------------------------------------------------------------------------
-| Daftar dokumen akreditasi di Google Drive
+| Dokumen akreditasi resmi (basis pengetahuan chatbot)
 |--------------------------------------------------------------------------
 | Kiri : nama dokumen persis seperti yang muncul di jawaban chatbot
-|        (nama file di Pinecone, tanpa ".pdf").
-| Kanan: ID file Google Drive.
+|        (nama file tanpa ".pdf").
+| Kanan: kunci dokumen = kolom documents.google_drive_id. Untuk 16 dokumen ini
+|        nilainya ID Google Drive lama; dipertahankan supaya ID vektor di Pinecone
+|        dan tautan lama tetap berlaku. File PDF-nya sekarang di penyimpanan privat
+|        server (storage/app/private/dokumen/{kunci}.pdf), bukan di Google Drive.
 |
-| Cara ambil ID: buka file di Drive -> Bagikan -> Salin link, contoh
-|   https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/view?usp=sharing
-| maka ID-nya adalah bagian di antara /d/ dan /view :  1AbCdEfGhIjKlMnOpQrStUvWxYz
-|
-| Dokumen yang belum didaftarkan di sini tetap tampil sebagai teks biasa
-| (tidak dibuatkan link).
+| Dokumen lain yang diunggah di halaman Dokumen dan sudah dimuat otomatis ikut
+| dikenali (lihat App\Services\DaftarDokumen), jadi tidak perlu ditambahkan di sini.
+| Daftar ini dipakai tombol "Muat semua" dan perintah dokumen:muat --semua.
 */
 
 return [
-    'drive' => [
+    'resmi' => [
         '3_1_Standar_Hasil_Pengabdian_kpd_Masyarakat-' => '144Hh7ponId5PeRsJSWVNkhFK4jAWXTIQ',
         '1_4_Standar_Penilaian_Pembelajaran-'   => '1zAmAcSed0w7HLsaiCy1TFbx0t4uXLS7y',
         '1_1_Standar_Kompetensi_Lulusan'   => '1dpmccFw8cOhKy5msFs1L0zp3pzOsIY9X',

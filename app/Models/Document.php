@@ -17,7 +17,6 @@ class Document extends Model
         'google_drive_id',
         'google_drive_link',
         'uploaded_by',
-        'drive_md5',
         'path_berkas',
         'md5_berkas',
     ];
@@ -59,28 +58,28 @@ class Document extends Model
     }
 
     /**
+     * Kunci dokumen. Disimpan di kolom google_drive_id (nama kolom lama, migrasi lama tidak
+     * diubah): untuk 16 dokumen resmi berisi ID Drive lama, untuk unggahan baru berisi ULID.
+     * Dipakai sebagai nama file di server, awalan ID vektor, dan alamat penampil.
+     */
+    public function kunci(): string
+    {
+        return (string) $this->google_drive_id;
+    }
+
+    /**
      * Gagal       : percobaan muat terakhir gagal (vektor lama, bila ada, tetap dipakai)
      * Belum       : belum pernah berhasil dimuat
-     * Perlu ulang : file di Drive sudah berubah sejak terakhir dimuat
-     * Dimuat      : isi basis pengetahuan sama dengan file di Drive
+     * Perlu ulang : file di server sudah diganti sejak terakhir dimuat
+     * Dimuat      : isi basis pengetahuan sama dengan file di server
      */
     public function statusBasis(): string
     {
         return match (true) {
             $this->galat_muat !== null                                              => self::BASIS_GAGAL,
             $this->md5_dimuat === null                                              => self::BASIS_BELUM,
-            $this->drive_md5 !== null && $this->drive_md5 !== $this->md5_dimuat     => self::BASIS_PERLU_ULANG,
+            $this->md5_berkas !== null && $this->md5_berkas !== $this->md5_dimuat   => self::BASIS_PERLU_ULANG,
             default                                                                 => self::BASIS_DIMUAT,
         };
-    }
-
-    /** Hapus cache PDF pratinjau (storage/app/dokumen) supaya diunduh ulang dari Drive. */
-    public function hapusCachePratinjau(): void
-    {
-        $path = storage_path('app/dokumen/' . $this->google_drive_id . '.pdf');
-
-        if (is_file($path)) {
-            @unlink($path);
-        }
     }
 }

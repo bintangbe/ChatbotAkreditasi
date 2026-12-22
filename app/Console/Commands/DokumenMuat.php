@@ -12,17 +12,17 @@ use Throwable;
 /**
  * Memuat dokumen ke basis pengetahuan (Pinecone namespace PINECONE_NAMESPACE).
  *  --semua : 16 dokumen resmi (yang terdaftar di config/dokumen.php)
- *  --id=   : satu dokumen, berdasarkan ID tabel documents atau ID Google Drive
- *  --cek   : hanya unduh, baca, dan pecah; tidak menulis ke Pinecone maupun database
+ *  --id=   : satu dokumen, berdasarkan ID tabel documents atau kunci dokumen
+ *  --cek   : hanya baca dan pecah; tidak menulis ke Pinecone maupun database
  */
 class DokumenMuat extends Command
 {
     protected $signature = 'dokumen:muat
         {--semua : Muat semua dokumen yang terdaftar di config/dokumen.php}
-        {--id= : ID dokumen (tabel documents) atau ID Google Drive}
+        {--id= : ID dokumen (tabel documents) atau kunci dokumen}
         {--cek : Hanya membaca dan melaporkan, tanpa menulis}';
 
-    protected $description = 'Muat dokumen PDF dari Google Drive ke basis pengetahuan Pinecone';
+    protected $description = 'Muat dokumen PDF dari penyimpanan server ke basis pengetahuan Pinecone';
 
     public function handle(PemuatDokumen $pemuat, KlienPinecone $pinecone): int
     {
@@ -83,7 +83,7 @@ class DokumenMuat extends Command
         if ($id = trim((string) $this->option('id'))) {
             $d = ctype_digit($id) ? Document::find((int) $id) : Document::where('google_drive_id', $id)->first();
             if (!$d) {
-                $this->error("Dokumen {$id} tidak ada di tabel documents. Jalankan Sinkronisasi di halaman Dokumen dulu.");
+                $this->error("Dokumen {$id} tidak ada di tabel documents. Unggah dulu di halaman Dokumen.");
 
                 return null;
             }
@@ -93,12 +93,12 @@ class DokumenMuat extends Command
 
         if ($this->option('semua')) {
             // Hanya dokumen resmi: basis pengetahuan iterasi 1 juga hanya berisi dokumen ini
-            $resmi = array_values(config('dokumen.drive', []));
+            $resmi = array_values(config('dokumen.resmi', []));
             $dokumen = Document::whereIn('google_drive_id', $resmi)->orderBy('file_name')->get();
 
             $hilang = count($resmi) - $dokumen->count();
             if ($hilang > 0) {
-                $this->warn("{$hilang} dokumen di config/dokumen.php belum ada di tabel documents (jalankan Sinkronisasi).");
+                $this->warn("{$hilang} dokumen di config/dokumen.php belum ada di tabel documents (unggah dulu di halaman Dokumen).");
             }
 
             $lain = Document::whereNotIn('google_drive_id', $resmi)->pluck('file_name');

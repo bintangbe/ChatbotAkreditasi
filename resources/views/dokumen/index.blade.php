@@ -1,7 +1,7 @@
 @extends('layouts.app')
 
 @section('title', 'Dokumen')
-@section('breadcrumb', 'Unggah ke Google Drive')
+@section('breadcrumb', 'Unggah Dokumen')
 
 @section('content')
 @php
@@ -38,7 +38,7 @@
                            accept=".pdf,application/pdf"
                            class="block w-full text-[15px] text-gray-700 rounded-xl border border-gray-300 bg-white
                                   file:mr-3 file:border-0 file:bg-brand-50 file:text-brand-800 file:font-medium file:px-4 file:py-2.5 file:cursor-pointer hover:file:bg-brand-100">
-                    <p class="mt-1 text-[13px] text-gray-500">Format : PDF</p>
+                    <p class="mt-1 text-[13px] text-gray-500">Format : PDF. Disimpan di penyimpanan privat server dan hanya bisa dibuka pengguna yang login.</p>
                     <p id="err-file" class="hidden mt-1 text-sm text-brand-700"></p>
                 </div>
 
@@ -49,7 +49,7 @@
                             <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
                             <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path>
                         </svg>
-                        <span id="label-unggah">Unggah ke Google Drive</span>
+                        <span id="label-unggah">Unggah</span>
                     </button>
                     <p id="status-unggah" class="hidden text-sm text-gray-500" role="status">Sedang mengunggah, jangan tutup halaman ini…</p>
                 </div>
@@ -84,17 +84,6 @@
                     </form>
 
                     @can('kelola-dokumen')
-                    {{-- Sinkronkan dengan isi folder Drive --}}
-                    <form id="form-sinkron" method="POST" action="{{ route('dokumen.sync') }}">
-                        @csrf
-                        <button id="btn-sinkron" type="submit"
-                                class="inline-flex items-center gap-2 rounded-xl bg-brand-700 hover:bg-brand-800 disabled:opacity-70 disabled:cursor-not-allowed text-white font-medium px-4 py-2 text-sm transition-colors whitespace-nowrap">
-                            <svg id="ikon-sinkron" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                                <path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99"/>
-                            </svg>
-                            <span id="label-sinkron">Sinkronkan Drive</span>
-                        </button>
-                    </form>
                     <button id="btn-muat-semua" type="button"
                             class="inline-flex items-center gap-2 rounded-xl border border-brand-200 text-brand-800 hover:bg-brand-50 disabled:opacity-70 disabled:cursor-not-allowed font-medium px-4 py-2 text-sm whitespace-nowrap"
                             title="Muat ulang {{ count($idMuatSemua) }} dokumen resmi (config/dokumen.php) ke basis pengetahuan chatbot, satu per satu">
@@ -126,20 +115,23 @@
                         @forelse ($documents as $doc)
                             <tr>
                                 <td class="px-4 sm:px-5 py-3.5 min-w-[240px]">
-                                    <a href="{{ $doc->google_drive_link }}" target="_blank" rel="noopener noreferrer"
+                                    <a href="{{ route('chat.doc.view', $doc->kunci()) }}" target="_blank" rel="noopener noreferrer"
                                        class="inline-flex items-start gap-1.5 font-medium text-brand-800 hover:text-brand-600 hover:underline"
-                                       title="Buka di Google Drive">
+                                       title="Buka dokumen">
                                         <span>{{ $doc->title }}</span>
                                         <span class="mt-0.5 shrink-0">@include('layouts.partials.icon', ['name' => 'external', 'class' => 'h-3.5 w-3.5'])</span>
                                     </a>
                                     <p class="text-[13px] text-gray-500 break-all">{{ $doc->file_name }}</p>
+                                    @if ($doc->path_berkas === null)
+                                        <p class="mt-1 text-[13px] text-brand-700">File belum ada di server. Ganti file lewat tombol Edit.</p>
+                                    @endif
                                 </td>
                                 <td class="px-4 py-3.5 whitespace-nowrap text-gray-600">{{ $doc->file_size > 0 ? $doc->ukuranTampil() : '—' }}</td>
                                 <td class="px-4 py-3.5 whitespace-nowrap text-gray-600">
                                     @if ($doc->uploader)
                                         {{ $doc->uploader->name }}
                                     @else
-                                        <span class="text-gray-400 italic">Langsung di Google Drive</span>
+                                        <span class="text-gray-400 italic">Dipindahkan dari Google Drive</span>
                                     @endif
                                 </td>
                                 <td class="px-4 py-3.5 whitespace-nowrap text-gray-600">{{ $doc->created_at->timezone(config('app.timezone'))->format('d M Y H:i') }}</td>
@@ -152,7 +144,7 @@
                                             @break
                                         @case(\App\Models\Document::BASIS_PERLU_ULANG)
                                             <span class="inline-block rounded-full bg-amber-50 text-amber-900 border border-amber-200 px-2 py-0.5 font-medium">Perlu dimuat ulang</span>
-                                            <p class="mt-1 text-gray-500 whitespace-nowrap">File di Drive berubah sejak {{ $dimuatPada }}</p>
+                                            <p class="mt-1 text-gray-500 whitespace-nowrap">File diganti sejak dimuat {{ $dimuatPada }}</p>
                                             @break
                                         @case(\App\Models\Document::BASIS_GAGAL)
                                             <span class="inline-block rounded-full bg-brand-50 text-brand-800 border border-brand-200 px-2 py-0.5 font-medium">Gagal</span>
@@ -199,7 +191,7 @@
                                     @if ($q !== '')
                                         Tidak ada dokumen yang cocok dengan “{{ $q }}”.
                                     @else
-                                        Belum ada dokumen. Unggah dokumen baru atau klik “Sinkronkan Drive” untuk mengambil isi folder Google Drive.
+                                        Belum ada dokumen. Unggah dokumen baru di formulir di atas.
                                     @endif
                                 </td>
                             </tr>
@@ -242,7 +234,7 @@
                 <label for="edit-title" class="block text-sm font-medium text-gray-700 mb-1">Judul dokumen</label>
                 <input id="edit-title" name="edit_title" type="text" maxlength="255" required
                        class="w-full rounded-xl border border-gray-300 px-3.5 py-2.5 text-[15px] focus:outline-none focus:ring-2 focus:ring-brand-300 focus:border-brand-500">
-                <p class="mt-1 text-[13px] text-gray-500">Nama file di Google Drive ikut diperbarui mengikuti judul ini.</p>
+                <p class="mt-1 text-[13px] text-gray-500">Nama file ikut diperbarui mengikuti judul ini.</p>
                 <p id="err-edit-title" class="hidden mt-1 text-sm text-brand-700"></p>
             </div>
 
@@ -278,7 +270,7 @@
 
         <h3 class="px-5 py-4 text-[17px] font-semibold border-b border-gray-100">Hapus Dokumen?</h3>
         <div class="px-5 py-5 text-[15px] text-gray-700 space-y-2">
-            <p>Dokumen <strong id="hapus-judul" class="break-words"></strong> akan dihapus <strong>permanen</strong> dari Google Drive, dari database, dan dari basis pengetahuan chatbot.</p>
+            <p>Dokumen <strong id="hapus-judul" class="break-words"></strong> akan dihapus <strong>permanen</strong> dari penyimpanan server, dari database, dan dari basis pengetahuan chatbot.</p>
             <p class="text-sm text-gray-500">Tindakan ini tidak dapat dibatalkan.</p>
         </div>
         <div class="px-5 py-4 border-t border-gray-100 flex justify-end gap-2">
@@ -367,15 +359,6 @@
 
             kunciTombol($('btn-unggah'), $('spin-unggah'), $('label-unggah'), 'Mengunggah…');
             $('status-unggah').classList.remove('hidden');
-        });
-    }
-
-    // ===== Sinkronkan Drive =====
-    const formSinkron = $('form-sinkron');
-    if (formSinkron) {
-        formSinkron.addEventListener('submit', function () {
-            kunciTombol($('btn-sinkron'), null, $('label-sinkron'), 'Menyinkronkan…');
-            $('ikon-sinkron').classList.add('animate-spin');
         });
     }
 
@@ -486,7 +469,7 @@
     const btnMuatSemua = $('btn-muat-semua');
     if (btnMuatSemua) {
         btnMuatSemua.addEventListener('click', async function () {
-            if (!MUAT_SEMUA.length) { tulisStatus('Tidak ada dokumen resmi di tabel. Jalankan Sinkronkan Drive dulu.'); return; }
+            if (!MUAT_SEMUA.length) { tulisStatus('Tidak ada dokumen resmi di tabel. Unggah dokumennya dulu.'); return; }
             if (!confirm('Muat ulang ' + MUAT_SEMUA.length + ' dokumen ke basis pengetahuan? Jangan tutup halaman sampai selesai.')) return;
 
             kunciSemuaTombolMuat(true);
@@ -507,8 +490,7 @@
     // Tombol Kembali di browser: pulihkan tombol yang sempat terkunci
     window.addEventListener('pageshow', function (e) {
         if (!e.persisted) return;
-        if ($('btn-unggah')) { $('btn-unggah').disabled = false; $('spin-unggah').classList.add('hidden'); $('label-unggah').textContent = 'Unggah ke Google Drive'; $('status-unggah').classList.add('hidden'); }
-        if ($('btn-sinkron')) { $('btn-sinkron').disabled = false; $('ikon-sinkron').classList.remove('animate-spin'); $('label-sinkron').textContent = 'Sinkronkan Drive'; }
+        if ($('btn-unggah')) { $('btn-unggah').disabled = false; $('spin-unggah').classList.add('hidden'); $('label-unggah').textContent = 'Unggah'; $('status-unggah').classList.add('hidden'); }
         if ($('btn-simpan-edit')) { $('btn-simpan-edit').disabled = false; $('spin-edit').classList.add('hidden'); $('label-edit').textContent = 'Simpan perubahan'; }
         if ($('btn-konfirmasi-hapus')) { $('btn-konfirmasi-hapus').disabled = false; $('spin-hapus').classList.add('hidden'); $('label-hapus').textContent = 'Ya, hapus'; }
     });

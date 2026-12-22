@@ -270,5 +270,25 @@ Yang harus dilakukan pengguna: nonaktifkan (bukan hapus) workflow di n8n; hapus 
   99 sama, #228 kini 1 rujukan, #4 (iterasi 1) kini 1 rujukan yang memang ada di teksnya (baris itu kemungkinan disimpan oleh
   versi deteksi yang lebih lama; nilai tersimpan tidak diubah). Tes `DeteksiRujukanTest`. `php artisan test`: **100 lulus, 1 gagal** (`ExampleTest`).
 
+## Tambahan: PDF di penyimpanan privat server, Google Drive dilepas (22 Desember 2026)
+Permintaan pengguna: jangan simpan dokumen di Google Drive demi keamanan data.
+- File PDF disimpan di `storage/app/private/dokumen/{kunci}.pdf` (disk `local`), hanya bisa dibuka lewat rute yang wajib login:
+  `chat.doc` (file PDF) dan `chat.doc.view` (penampil). Pengguna biasa hanya bisa membuka dokumen yang terdaftar dan sudah dimuat;
+  administrator bisa membuka semua. Respons memakai `Cache-Control: private`.
+- Kolom baru (migrasi `2026_12_22_130000`, nullable): `path_berkas`, `md5_berkas`. Kolom `google_drive_id` tetap dipakai sebagai
+  kunci dokumen supaya ID vektor lama tidak berubah; dokumen unggahan baru memakai ULID.
+- Penyalinan 16 PDF dari Drive (perintah sekali pakai, sudah dihapus setelah dipakai): 16 dari 16 md5 sama dengan Drive, 15,5 MB.
+- Dihapus: `GoogleDriveService`, `DocumentSyncService`, tombol Sinkron Drive, `SinkronMd5Test`, paket `google/apiclient`,
+  `GOOGLE_DRIVE_*` di `.env.example` dan `config/services.php`. `config('dokumen.drive')` diganti `config('dokumen.resmi')`.
+- Daftar dokumen untuk rujukan (`DaftarDokumen`) = 16 dokumen resmi + dokumen unggahan yang sudah dimuat.
+- Metadata Pinecone: `file_url` menjadi `/asisten-ai/dokumen/{kunci}`, `id_drive` diganti `kunci_dokumen`.
+  Tautan Drive di jawaban lama tetap diarahkan ke penampil aplikasi (di server dan di JavaScript halaman chat).
+- Dimuat ulang: `dokumen:muat --semua` 16 dokumen, 255 potongan, 0 gagal; `laravel-v1` = 255, namespace bawaan tetap 255.
+- Uji nyata chat_logs #230: berhasil, 1 rujukan, 1 kartu, 0 tautan Drive. Ditemukan model menambah host karangan
+  (`https://storage.googleapis.com/asisten-ai/dokumen/...`). Diperbaiki: `AgenAkreditasi::periksaTautan()` selalu menulis ulang
+  tautan dokumen yang sah ke alamat aplikasi. Tes baru di `AgenAkreditasiTest`.
+- `php artisan test`: **107 lulus, 1 gagal** (`ExampleTest`).
+- Belum diuji di browser: unggah dan buka PDF, kartu Referensi dan pratinjau, kartu "Penyimpanan dokumen" di Status Sistem.
+
 ## Langkah berikutnya
 BERHENTI 5: pengguna menjalankan 20 soal uji untuk tiga model lalu menilai jawabannya.

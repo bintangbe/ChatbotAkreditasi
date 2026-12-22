@@ -8,6 +8,7 @@ use App\Models\TestQuestion;
 use App\Models\TestResult;
 use App\Models\TestRun;
 use App\Services\ChatbotService;
+use App\Services\DaftarDokumen;
 use App\Services\EvaluasiPengujian;
 use App\Services\PerbandinganModel;
 use Illuminate\Http\JsonResponse;
@@ -64,7 +65,7 @@ class PengujianController extends Controller
             'metrik'     => EvaluasiPengujian::akurasi($results),
             'questions'  => TestQuestion::withCount('results')->orderByDesc('is_active')->orderBy('kategori')->orderBy('id')->get(),
             'jumlahAktif' => TestQuestion::where('is_active', true)->count(),
-            'daftarDokumen' => array_keys(config('dokumen.drive', [])),
+            'daftarDokumen' => array_keys(app(DaftarDokumen::class)->semua()),
             'pilihanModel' => self::pilihanModel(),
         ];
     }

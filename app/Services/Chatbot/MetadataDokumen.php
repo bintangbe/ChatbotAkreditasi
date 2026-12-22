@@ -2,6 +2,8 @@
 
 namespace App\Services\Chatbot;
 
+use App\Services\DaftarDokumen;
+
 /**
  * Metadata dokumen dari nama file (pengganti node "Edit Fields").
  * Aturan disalin dari workflow iterasi 1, dengan satu perbaikan: dokumen PerBAN-PT
@@ -19,11 +21,12 @@ class MetadataDokumen
     ];
 
     /**
-     * @param  string  $namaFile  nama file di Drive, termasuk ".pdf"
+     * @param  string  $namaFile  nama file, termasuk ".pdf"
+     * @param  string  $kunci     kunci dokumen (documents.google_drive_id)
      * @return array{nama_dokumen: string, tahun_standar: string, jenis_dokumen: string, kategori_standar: string,
      *               file_url: string, kode_standar: string, kriteria_led: string, judul_dokumen: string}
      */
-    public function dari(string $namaFile, string $idDrive): array
+    public function dari(string $namaFile, string $kunci): array
     {
         $n = mb_strtolower($namaFile);
         $perban = str_contains($n, 'perban');
@@ -35,7 +38,8 @@ class MetadataDokumen
             'tahun_standar'    => $this->tahun($n, $perban, $lampiran),
             'jenis_dokumen'    => $perban ? 'Peraturan Akreditasi LAM INFOKOM' : ($lampiran ? 'Lampiran Standar SPMI' : 'Standar SPMI'),
             'kategori_standar' => $this->kategori($n, $perban, $lampiran),
-            'file_url'         => "https://drive.google.com/file/d/{$idDrive}/view",
+            // Penampil di aplikasi (butuh login), bukan tautan Google Drive
+            'file_url'         => DaftarDokumen::urlLihat($kunci),
             'kode_standar'     => $this->kodeStandar($kode, $n, $perban, $lampiran),
             'kriteria_led'     => $this->kriteriaLed($kode, $perban, $lampiran),
             'judul_dokumen'    => $this->judul($namaFile),

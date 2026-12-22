@@ -3,14 +3,15 @@
 namespace Tests\Feature\Chatbot;
 
 use App\Models\ChatLog;
-use App\Services\GoogleDriveService;
+use App\Models\Document;
 use App\Services\StatusSistem;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
 use Tests\Concerns\SkemaChatbot;
 use Tests\TestCase;
 
-/** Status Sistem memeriksa empat layanan tanpa endpoint yang menghasilkan token. */
+/** Status Sistem memeriksa empat layanan (Gemini, OpenRouter, Pinecone, penyimpanan dokumen) tanpa memakai token. */
 class StatusSistemTest extends TestCase
 {
     use SkemaChatbot;
@@ -32,7 +33,7 @@ class StatusSistemTest extends TestCase
             'chatbot.pinecone.namespace'        => 'laravel-v1',
         ]);
 
-        $this->mock(GoogleDriveService::class)->shouldReceive('ping');
+        Storage::fake('local');
     }
 
     public function test_empat_layanan_dicek_tanpa_memakai_token(): void
@@ -56,8 +57,10 @@ class StatusSistemTest extends TestCase
         $this->assertStringContainsString('42/50 tersisa', $k['openrouter']['pesan']);
         $this->assertTrue($k['pinecone']['ok']);
         $this->assertStringContainsString('255 vektor di namespace laravel-v1', $k['pinecone']['pesan']);
-        $this->assertTrue($k['drive']['ok']);
+        $this->assertTrue($k['penyimpanan']['ok']);
+        $this->assertStringContainsString('folder privat server', $k['penyimpanan']['pesan']);
         $this->assertArrayNotHasKey('n8n', $k);
+        $this->assertArrayNotHasKey('drive', $k);
 
         // Tidak ada panggilan pembuat teks atau embedding
         Http::assertNotSent(fn (Request $r) => str_contains($r->url(), 'chat/completions') || str_contains($r->url(), 'embed'));
@@ -82,6 +85,24 @@ class StatusSistemTest extends TestCase
         $this->assertStringContainsString('kunci ditolak', $k['openrouter']['pesan']);
         $this->assertFalse($k['pinecone']['ok']);
         $this->assertStringContainsString('kosong', $k['pinecone']['pesan']);
+    }
+
+    public function test_penyimpanan_gagal_bila_file_dokumen_hilang(): void
+    {
+        Http::fake(['*' => Http::response([])]);
+        Storage::disk('local')->put('dokumen/ada.pdf', '%PDF-uji');
+        foreach (['ada', 'hilang'] as $kunci) {
+            Document::create([
+                'title' => $kunci, 'file_name' => $kunci . '.pdf', 'file_size' => 1, 'google_drive_id' => $kunci,
+                'google_drive_link' => 'x', 'path_berkas' => 'dokumen/' . $kunci . '.pdf',
+            ]);
+        }
+
+        $k = app(StatusSistem::class)->kesehatanKoneksi(true);
+
+        $this->assertFalse($k['penyimpanan']['ok']);
+        $this->assertSame('1 dari 2 dokumen tidak punya file di server', $k['penyimpanan']['pesan']);
+        $this->assertSame(['hilang'], app(StatusSistem::class)->basisPengetahuan()['tanpa_berkas']);
     }
 
     public function test_tanda_memakai_cadangan(): void

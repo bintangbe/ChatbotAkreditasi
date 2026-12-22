@@ -13,7 +13,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        // Daftar dokumen dibaca sekali per permintaan (lihat DaftarDokumen)
+        $this->app->scoped(\App\Services\DaftarDokumen::class);
     }
 
     /**
@@ -21,7 +22,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        // Manajemen dokumen Google Drive: hanya peran administrator.
+        // Manajemen dokumen (unggah, ganti, hapus, muat): hanya peran administrator.
         // Dipakai oleh middleware 'can:kelola-dokumen' (DocumentController) dan @can di Blade.
         Gate::define('kelola-dokumen', fn (User $user) => $user->hasRole('administrator'));
 

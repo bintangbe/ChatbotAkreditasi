@@ -14,46 +14,39 @@ use Throwable;
 class StatusSistem
 {
     public const CACHE_KONEKSI   = 'status_sistem.koneksi';
-    public const CACHE_SINKRON   = 'dokumen.sinkron_terakhir';
     private const DETIK_KONEKSI  = 180; // 3 menit
     private const TIMEOUT_DETIK  = 5;
 
-    public function __construct(private GoogleDriveService $drive, private KlienPinecone $pinecone)
+    public function __construct(private PenyimpananDokumen $penyimpanan, private KlienPinecone $pinecone)
     {
     }
 
     /**
-     * Dokumen di tabel `documents` dibandingkan dengan config/dokumen.php.
-     * Dokumen dianggap terdaftar bila nama filenya (tanpa ekstensi) ada sebagai
-     * kunci di config DAN menunjuk ke ID Drive yang sama. Hanya dokumen seperti
-     * itu yang rujukannya di jawaban chatbot bisa dijadikan tautan.
+     * Ringkasan dokumen untuk kartu "Basis pengetahuan": berapa yang sudah dimuat ke
+     * chatbot, mana yang belum (atau perlu dimuat ulang), dan mana yang filenya tidak ada di server.
      *
-     * @return array{total: int, terdaftar_config: int, belum_terdaftar: list<string>, sinkron_terakhir: ?string}
+     * @return array{total: int, dimuat: int, belum_dimuat: list<string>, tanpa_berkas: list<string>}
      */
     public function basisPengetahuan(): array
     {
-        $config = config('dokumen.drive', []);
-
-        $belum = Document::orderBy('file_name')->get(['file_name', 'google_drive_id'])
-            ->filter(fn ($d) => ($config[pathinfo($d->file_name, PATHINFO_FILENAME)] ?? null) !== $d->google_drive_id)
-            ->map(fn ($d) => pathinfo($d->file_name, PATHINFO_FILENAME))
-            ->values()
-            ->all();
+        $dokumen = Document::orderBy('file_name')->get();
 
         return [
-            'total'            => Document::count(),
-            'terdaftar_config' => count($config),
-            'belum_terdaftar'  => $belum,
-            'sinkron_terakhir' => Cache::get(self::CACHE_SINKRON),
+            'total'        => $dokumen->count(),
+            'dimuat'       => $dokumen->filter(fn ($d) => $d->statusBasis() === Document::BASIS_DIMUAT)->count(),
+            'belum_dimuat' => $dokumen->filter(fn ($d) => $d->statusBasis() !== Document::BASIS_DIMUAT)
+                ->map(fn ($d) => pathinfo($d->file_name, PATHINFO_FILENAME))->values()->all(),
+            'tanpa_berkas' => $dokumen->filter(fn ($d) => !$this->penyimpanan->ada($d))
+                ->map(fn ($d) => pathinfo($d->file_name, PATHINFO_FILENAME))->values()->all(),
         ];
     }
 
     /**
      * Cek ringan semua layanan chatbot, di-cache 3 menit. Tidak ada yang menghasilkan
      * token: Gemini lewat info model, OpenRouter lewat info kunci, Pinecone lewat
-     * describe_index_stats, Drive lewat metadata folder.
+     * describe_index_stats, penyimpanan dokumen lewat folder privat di server.
      *
-     * @return array{gemini: array, openrouter: array, pinecone: array, drive: array, dicek_pada: string}
+     * @return array{gemini: array, openrouter: array, pinecone: array, penyimpanan: array, dicek_pada: string}
      *   setiap layanan: {ok: bool, pesan: string}; openrouter juga {kuota: ?array{used: int, limit: int, remaining: int}}
      */
     public function kesehatanKoneksi(bool $segarkan = false): array
@@ -66,7 +59,7 @@ class StatusSistem
             'gemini'     => $this->cekGemini(),
             'openrouter' => $this->cekOpenRouter(),
             'pinecone'   => $this->cekPinecone(),
-            'drive'      => $this->cekDrive(),
+            'penyimpanan' => $this->cekPenyimpanan(),
             'dicek_pada' => now()->toIso8601String(),
         ]);
     }
@@ -76,7 +69,7 @@ class StatusSistem
         'gemini'     => 'Google Gemini',
         'openrouter' => 'OpenRouter',
         'pinecone'   => 'Pinecone',
-        'drive'      => 'Google Drive',
+        'penyimpanan' => 'Penyimpanan dokumen',
     ];
 
     /**
@@ -231,13 +224,24 @@ class StatusSistem
             : ['ok' => false, 'pesan' => "Namespace {$ns} kosong: muat dokumen di halaman Dokumen"];
     }
 
-    /** @return array{ok: bool, pesan: string} */
-    private function cekDrive(): array
+    /** Folder privat bisa ditulis dan semua dokumen di database punya file di server. @return array{ok: bool, pesan: string} */
+    private function cekPenyimpanan(): array
     {
         try {
-            $this->drive->ping(self::TIMEOUT_DETIK);
+            $disk = $this->penyimpanan->disk();
+            $uji = PenyimpananDokumen::FOLDER . '/.cek-tulis';
+            if (!$disk->put($uji, 'ok')) {
+                return ['ok' => false, 'pesan' => 'Folder storage/app/private/' . PenyimpananDokumen::FOLDER . ' tidak bisa ditulis'];
+            }
+            $disk->delete($uji);
 
-            return ['ok' => true, 'pesan' => 'Autentikasi & folder OK'];
+            $dokumen = Document::all();
+            $hilang = $dokumen->reject(fn ($d) => $this->penyimpanan->ada($d))->count();
+            $bita = $dokumen->filter(fn ($d) => $this->penyimpanan->ada($d))->sum(fn ($d) => $disk->size($d->path_berkas));
+
+            return $hilang === 0
+                ? ['ok' => true, 'pesan' => $dokumen->count() . ' file PDF di folder privat server (' . number_format($bita / 1048576, 1, ',', '.') . ' MB)']
+                : ['ok' => false, 'pesan' => "{$hilang} dari {$dokumen->count()} dokumen tidak punya file di server"];
         } catch (Throwable $e) {
             return ['ok' => false, 'pesan' => $this->ringkas($e->getMessage())];
         }

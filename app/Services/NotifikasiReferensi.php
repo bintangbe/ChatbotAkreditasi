@@ -40,28 +40,6 @@ class NotifikasiReferensi
         $this->kirim('dihapus', 'Dokumen referensi "' . $judul . '" dihapus dan tidak lagi menjadi rujukan Asisten AI.', $judul, $oleh);
     }
 
-    /** @param array{baru:int, diperbarui:int, dihapus:int, total:int} $hasil */
-    public function sinkron(array $hasil, ?User $oleh): void
-    {
-        $bagian = array_filter([
-            $hasil['baru'] ? $hasil['baru'] . ' dokumen baru' : null,
-            $hasil['diperbarui'] ? $hasil['diperbarui'] . ' diperbarui' : null,
-            $hasil['dihapus'] ? $hasil['dihapus'] . ' dihapus' : null,
-        ]);
-
-        // Sinkronisasi tanpa perubahan tidak perlu diberitahukan
-        if (!$bagian) {
-            return;
-        }
-
-        $this->kirim(
-            'sinkron',
-            'Referensi diselaraskan dengan Google Drive: ' . implode(', ', $bagian) . '. Total ' . $hasil['total'] . ' dokumen.',
-            null,
-            $oleh,
-        );
-    }
-
     /** Kegagalan notifikasi hanya dicatat: tidak boleh membatalkan perubahan dokumen yang sudah tersimpan. */
     private function kirim(string $aksi, string $pesan, ?string $judul, ?User $oleh): void
     {

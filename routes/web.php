@@ -30,25 +30,14 @@ Route::middleware('auth')->group(function () {
     // Rating Likert jawaban (Uji Validitas Pengguna)
     Route::post('/api/chat/rating', [ChatController::class, 'rate'])
         ->middleware(['peran:' . implode(',', ChatController::PERAN_PENILAI), 'throttle:60,1'])->name('chat.rating');
-    // PDF dokumen (hanya yang terdaftar di config/dokumen.php) untuk pratinjau & tautan halaman sumber
+    // PDF dokumen dari penyimpanan privat server (dokumen di DaftarDokumen; administrator: semua)
     Route::get('/api/chat/doc/{fileId}', [ChatController::class, 'document'])
         ->where('fileId', '[A-Za-z0-9_-]+')
         ->name('chat.doc');
-    // Penampil PDF (tab baru) yang langsung menuju halaman ?page=N. Hanya tampilan:
-    // PDF-nya tetap diambil dari route chat.doc di atas (whitelist config/dokumen.php).
-    Route::get('/asisten-ai/dokumen/{fileId}', function (\Illuminate\Http\Request $request, string $fileId) {
-        abort_unless(in_array($fileId, config('dokumen.drive', []), true), 404);
-        $dirujuk = collect(explode(',', (string) $request->query('refs', '')))
-            ->map(fn ($p) => (int) trim($p))->filter(fn ($p) => $p > 0 && $p < 10000)
-            ->unique()->sort()->values()->all();
-
-        return view('asisten-ai.dokumen', [
-            'urlPdf'  => route('chat.doc', $fileId, false),
-            'halaman' => max(1, (int) $request->query('page', 1)),
-            'judul'   => mb_substr(trim((string) $request->query('title', '')) ?: 'Dokumen', 0, 150),
-            'dirujuk' => $dirujuk,
-        ]);
-    })->where('fileId', '[A-Za-z0-9_-]+')->name('chat.doc.view');
+    // Penampil PDF (tab baru) yang langsung menuju halaman ?page=N. PDF-nya diambil dari route chat.doc.
+    Route::get('/asisten-ai/dokumen/{fileId}', [ChatController::class, 'lihatDokumen'])
+        ->where('fileId', '[A-Za-z0-9_-]+')
+        ->name('chat.doc.view');
 
     // Notifikasi "Update Informasi Keterbaruan Referensi" (kaprodi, tim akreditasi, tim GKM)
     Route::post('/notifikasi/baca-semua', [NotifikasiController::class, 'bacaSemua'])
@@ -81,10 +70,9 @@ Route::middleware('auth')->group(function () {
         Route::delete('/pengujian/run/{run}', [PengujianController::class, 'destroyRun'])->name('pengujian.run.destroy');
         Route::put('/pengujian/hasil/{result}', [PengujianController::class, 'grade'])->name('pengujian.hasil.grade');
 
-        // Upload dokumen ke Google Drive (administrator)
+        // Unggah dokumen ke penyimpanan privat server (administrator)
         Route::get('/dokumen', [DocumentController::class, 'index'])->name('dokumen.index');
         Route::post('/dokumen', [DocumentController::class, 'store'])->middleware('throttle:20,1')->name('dokumen.store');
-        Route::post('/dokumen/sinkron', [DocumentController::class, 'sync'])->middleware('throttle:6,1')->name('dokumen.sync');
         Route::put('/dokumen/{document}', [DocumentController::class, 'update'])->middleware('throttle:20,1')->name('dokumen.update');
         Route::delete('/dokumen/{document}', [DocumentController::class, 'destroy'])->name('dokumen.destroy');
         // Muat satu dokumen ke basis pengetahuan; "Muat semua" = browser memanggil ini satu per satu
