@@ -18,6 +18,8 @@ class Document extends Model
         'google_drive_link',
         'uploaded_by',
         'drive_md5',
+        'path_berkas',
+        'md5_berkas',
     ];
 
     // Status basis pengetahuan (Pinecone)

@@ -25,6 +25,7 @@ trait SkemaChatbot
             'database/migrations/2026_12_22_100000_tambah_kolom_llm_ke_chat_logs.php',
             'database/migrations/2026_12_22_110000_tambah_kolom_basis_pengetahuan_ke_documents.php',
             'database/migrations/2026_12_22_120000_tambah_kolom_model_ke_test_runs.php',
+            'database/migrations/2026_12_22_130000_tambah_kolom_berkas_lokal_ke_documents.php',
         ]])->assertExitCode(0);
     }
 }
