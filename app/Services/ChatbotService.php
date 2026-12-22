@@ -156,6 +156,7 @@ class ChatbotService
      */
     public function detectRujukan(string $text): array
     {
+        $text = $this->tanpaPenekanan($text);
         $rujukan = [];
 
         // 1) Dokumen terdaftar (nama dicocokkan longgar, lihat cariRujukanTerdaftar)
@@ -202,7 +203,7 @@ class ChatbotService
         $drive = config('dokumen.drive', []);
         $sources = [];
 
-        foreach ($this->cariRujukanTerdaftar($text) as ['doc' => $doc, 'page' => $page]) {
+        foreach ($this->cariRujukanTerdaftar($this->tanpaPenekanan($text)) as ['doc' => $doc, 'page' => $page]) {
             if ($page < 1) {
                 continue;
             }
@@ -231,6 +232,17 @@ class ChatbotService
         }
 
         return array_values($sources);
+    }
+
+    /**
+     * Buang tanda tebal/miring Markdown ("*") sebelum mencari rujukan. Sebagian model
+     * menebalkan nama dokumen, mis. "**1.3 Standar Proses Pembelajaran** (…, Halaman: 9)",
+     * sehingga "**" memisahkan nama dari kurung dan rujukan tidak dikenali.
+     * Hanya untuk pencocokan; jawaban yang ditampilkan tidak diubah.
+     */
+    private function tanpaPenekanan(string $text): string
+    {
+        return str_replace('*', '', $text);
     }
 
     /**

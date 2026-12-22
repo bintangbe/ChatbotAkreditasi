@@ -265,6 +265,10 @@ Yang harus dilakukan pengguna: nonaktifkan (bukan hapus) workflow di n8n; hapus 
   Pola di `ChatbotService::cariRujukanTerdaftar()` dan `detectRujukan()` tidak mengizinkan `**` antara nama dan kurung, jadi
   `jumlah_rujukan` = 0 dan `sources` kosong, walaupun daftar Referensi bertautan ada di akhir jawaban.
   Jawaban Gemini (#226, #227) tidak terpengaruh. Berpengaruh pada `rujukan_aktual` run uji model OpenRouter.
+  **Diperbaiki atas permintaan pengguna** (setelah BERHENTI 5): `ChatbotService::tanpaPenekanan()` membuang `*` sebelum
+  `detectRujukan()` dan `extractSources()`; jawaban yang ditampilkan tidak berubah. Cek ulang (hanya baca) pada 101 jawaban sukses:
+  99 sama, #228 kini 1 rujukan, #4 (iterasi 1) kini 1 rujukan yang memang ada di teksnya (baris itu kemungkinan disimpan oleh
+  versi deteksi yang lebih lama; nilai tersimpan tidak diubah). Tes `DeteksiRujukanTest`. `php artisan test`: **100 lulus, 1 gagal** (`ExampleTest`).
 
 ## Langkah berikutnya
 BERHENTI 5: pengguna menjalankan 20 soal uji untuk tiga model lalu menilai jawabannya.
