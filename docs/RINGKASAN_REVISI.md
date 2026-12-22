@@ -305,10 +305,11 @@ Tes otomatis PHPUnit (`php artisan test`). Semua permintaan HTTP dipalsukan (`Ht
 | `Feature\Chatbot\SinkronMd5Test` | 2 | md5 berubah: perlu dimuat ulang dan cache pratinjau dihapus; md5 sama: cache tidak disentuh | Lulus |
 | `Feature\Chatbot\StatusSistemTest` | 3 | empat layanan dicek tanpa memakai token, kegagalan dilaporkan per layanan, tanda memakai cadangan | Lulus |
 | `Feature\Chatbot\PengujianModelTest` | 12 | run satu model, jeda, 429 tidak menjadi hasil tetapi tercatat, berhenti dan Lanjutkan, baris perbandingan, harga, label run iterasi 1 | Lulus |
+| `Unit\Chatbot\DeteksiRujukanTest` | 2 | rujukan dan kartu Referensi tetap terdeteksi walau nama dokumen ditebalkan | Lulus |
 | `Feature\AkurasiBukuTest`, `Feature\HasilUatTest` | 3 + 7 | angka di buku (tes lama, tidak diubah) | Lulus |
 | `Feature\ExampleTest` | 1 | bawaan Laravel: `GET /` harus 200 | Gagal sejak sebelum revisi (halaman awal dialihkan ke login, 302) |
 
-Total: **98 lulus, 1 gagal** (`ExampleTest`). Sebelum revisi: 11 lulus, 1 gagal (tes yang sama).
+Total: **100 lulus, 1 gagal** (`ExampleTest`). Sebelum revisi: 11 lulus, 1 gagal (tes yang sama).
 
 ## 9. Hasil iterasi 1
 
@@ -320,5 +321,5 @@ Hasil sistem tanpa n8n diperoleh dari run uji 20 soal per model di halaman Pengu
 - **Kuota harian gratis.** Paket gratis punya batas permintaan per menit dan per hari. Kunci OpenRouter yang dipakai berbatas 50 permintaan model gratis per hari. Batas Gemini berbeda untuk tiap model dan bisa dilihat di Google AI Studio. Bila kuota habis, chatbot pindah ke model berikutnya; bila semua habis, pengguna melihat pesan gangguan.
 - **Data paket gratis Gemini.** Pada paket gratis, Google dapat memakai isi permintaan dan jawaban untuk mengembangkan produknya. Karena itu, jangan memasukkan data rahasia ke chatbot selama memakai paket gratis.
 - **Daftar model gratis OpenRouter bisa berubah.** Model `:free` dapat dihapus atau dibatasi penyedianya kapan saja. Saat pemilihan model (Tahap 1), dua dari empat kandidat sedang menolak dengan 429 dari penyedia. Nama model diatur di `.env`, jadi bisa diganti tanpa mengubah kode.
-- **Format jawaban berbeda antarmodel.** Prompt yang sama dipakai untuk semua model, tetapi gaya penulisannya berbeda. Pada percobaan #228, Nemotron menebalkan nama dokumen, sehingga deteksi rujukan otomatis (`jumlah_rujukan`, kartu dari `extractSources()`) tidak mengenalinya (0 rujukan). Daftar Referensi bertautan di akhir jawaban tetap ada.
+- **Format jawaban berbeda antarmodel.** Prompt yang sama dipakai untuk semua model, tetapi gaya penulisannya berbeda. Pada percobaan #228, Nemotron menebalkan nama dokumen (`**1.3 Standar Proses Pembelajaran** (…, Halaman: 9)`), sehingga awalnya rujukan tidak terdeteksi (0). Sudah diperbaiki: tanda `*` dibuang sebelum pencocokan rujukan (`ChatbotService::tanpaPenekanan()`). Diperiksa ulang pada 101 jawaban sukses di database (hanya baca): 99 hasilnya sama, #228 kini terdeteksi 1 rujukan, dan #4 (iterasi 1) kini terdeteksi 1 rujukan yang memang ada di jawabannya. Nilai yang sudah tersimpan di database tidak diubah. Model lain bisa saja memakai format lain yang belum dikenali.
 - **Waktu respons** bergantung pada antrean penyedia gratis dan jumlah putaran pencarian.
