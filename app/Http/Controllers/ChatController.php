@@ -4,21 +4,22 @@ namespace App\Http\Controllers;
 
 use App\Models\ChatLog;
 use App\Models\ChatRating;
+use App\Models\Document;
 use App\Services\ChatbotService;
+use App\Services\DaftarDokumen;
+use App\Services\PenyimpananDokumen;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Facades\Log;
 
 class ChatController extends Controller
 {
     /** Peran yang diminta memberi rating Likert pada jawaban (Uji Validitas Pengguna). */
     public const PERAN_PENILAI = ['kaprodi', 'tim_akreditasi'];
 
-    public function index(Request $request)
+    public function index(Request $request, DaftarDokumen $daftar)
     {
         return view('asisten-ai.index', [
-            // Dokumen yang terdaftar (dan bisa dibuatkan tautan rujukan) di config/dokumen.php
-            'jumlahDokumen' => count(config('dokumen.drive', [])),
+            // Dokumen yang bisa dirujuk chatbot (DaftarDokumen)
+            'jumlahDokumen' => count($daftar->semua()),
             // Penilaian jawaban (rating Likert) disembunyikan untuk semua peran.
             // Untuk menampilkannya lagi: $request->user()->hasRole(...self::PERAN_PENILAI)
             'bolehMenilai'  => false,
@@ -97,61 +98,52 @@ class ChatController extends Controller
     }
 
     /**
-     * Sajikan PDF dokumen akreditasi untuk pratinjau halaman (pdf.js di browser).
+     * Sajikan PDF dokumen untuk pratinjau halaman (pdf.js di browser) dan penampil.
+     * File dibaca dari penyimpanan privat server; route ini butuh login.
      *
-     * Browser tidak boleh mengambil file Google Drive langsung (diblokir CORS),
-     * jadi Laravel mengunduhnya sekali, menyimpannya di storage/app/dokumen,
-     * lalu menyajikannya dari domain sendiri.
-     *
-     * Keamanan: hanya ID file yang terdaftar di config/dokumen.php yang dilayani,
-     * sehingga endpoint ini tidak bisa dipakai sebagai proxy ke file lain.
+     * Keamanan: pengguna biasa hanya bisa membuka dokumen di DaftarDokumen (yang menjadi
+     * rujukan chatbot). Administrator boleh membuka semua dokumen untuk memeriksanya.
      */
-    public function document(string $fileId)
+    public function document(Request $request, string $fileId, DaftarDokumen $daftar, PenyimpananDokumen $penyimpanan)
     {
-        abort_unless(in_array($fileId, config('dokumen.drive', []), true), 404);
+        $dokumen = $this->dokumenBoleh($request, $fileId, $daftar);
+        abort_unless($penyimpanan->ada($dokumen), 404);
 
-        $dir  = storage_path('app/dokumen');
-        $path = "{$dir}/{$fileId}.pdf";
+        $nama = preg_replace('/[^A-Za-z0-9 ._()-]+/', '_', $dokumen->file_name) ?: 'dokumen.pdf';
 
-        if (!is_file($path) || filesize($path) < 1024) {
-            if (!is_dir($dir)) {
-                mkdir($dir, 0775, true);
-            }
+        // response()->file mendukung HTTP Range, jadi pdf.js bisa memuat per bagian.
+        // "private": boleh disimpan browser pengguna ini saja, tidak oleh proxy bersama.
+        // setPrivate() wajib: BinaryFileResponse memasang "public" secara bawaan dan menimpa header.
+        return response()->file($penyimpanan->pathAbsolut($dokumen), [
+            'Content-Type'           => 'application/pdf',
+            'Content-Disposition'    => 'inline; filename="' . $nama . '"',
+            'X-Content-Type-Options' => 'nosniff',
+        ])->setPrivate()->setMaxAge(3600);
+    }
 
-            $tmp = $path . '.tmp';
+    /** Penampil PDF (tab baru) yang langsung menuju halaman ?page=N. PDF-nya diambil dari route chat.doc. */
+    public function lihatDokumen(Request $request, string $fileId, DaftarDokumen $daftar)
+    {
+        $dokumen = $this->dokumenBoleh($request, $fileId, $daftar);
 
-            try {
-                $response = Http::timeout(120)
-                    ->sink($tmp)
-                    ->get('https://drive.usercontent.google.com/download', [
-                        'id'      => $fileId,
-                        'export'  => 'download',
-                        'confirm' => 't', // lewati halaman peringatan "tidak bisa scan virus" untuk file besar
-                    ]);
+        $dirujuk = collect(explode(',', (string) $request->query('refs', '')))
+            ->map(fn ($p) => (int) trim($p))->filter(fn ($p) => $p > 0 && $p < 10000)
+            ->unique()->sort()->values()->all();
 
-                // Pastikan yang terunduh benar-benar PDF, bukan halaman HTML login/error Drive
-                $head = is_file($tmp) ? file_get_contents($tmp, false, null, 0, 4) : '';
-
-                if ($response->failed() || $head !== '%PDF') {
-                    Log::error("Gagal mengunduh PDF Drive {$fileId} | status: {$response->status()}");
-                    @unlink($tmp);
-                    abort(502, 'Dokumen tidak dapat diambil.');
-                }
-
-                rename($tmp, $path);
-            } catch (\Illuminate\Http\Exceptions\HttpResponseException | \Symfony\Component\HttpKernel\Exception\HttpException $e) {
-                throw $e;
-            } catch (\Throwable $e) {
-                Log::error("Error mengunduh PDF Drive {$fileId}: " . $e->getMessage());
-                @unlink($tmp);
-                abort(502, 'Dokumen tidak dapat diambil.');
-            }
-        }
-
-        // response()->file mendukung HTTP Range, jadi pdf.js bisa memuat per bagian
-        return response()->file($path, [
-            'Content-Type'  => 'application/pdf',
-            'Cache-Control' => 'public, max-age=86400',
+        return view('asisten-ai.dokumen', [
+            'urlPdf'  => route('chat.doc', $fileId, false),
+            'halaman' => max(1, (int) $request->query('page', 1)),
+            'judul'   => mb_substr(trim((string) $request->query('title', '')) ?: $dokumen->title, 0, 150),
+            'dirujuk' => $dirujuk,
         ]);
+    }
+
+    private function dokumenBoleh(Request $request, string $kunci, DaftarDokumen $daftar): Document
+    {
+        $dokumen = Document::where('google_drive_id', $kunci)->first();
+
+        abort_unless($dokumen && ($daftar->terdaftar($kunci) || $request->user()?->can('kelola-dokumen')), 404);
+
+        return $dokumen;
     }
 }

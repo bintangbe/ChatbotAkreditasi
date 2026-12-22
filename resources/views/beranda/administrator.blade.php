@@ -6,7 +6,8 @@
 @php
     use Illuminate\Support\Carbon;
 
-    $belum      = $basis['belum_terdaftar'];
+    $belum      = $basis['belum_dimuat'];
+    $tanpaFile  = $basis['tanpa_berkas'];
     $layanan    = \App\Services\StatusSistem::LAYANAN;
     $jumlahOk   = collect(array_keys($layanan))->filter(fn ($k) => $koneksi[$k]['ok'] ?? false)->count();
     $koneksiOk  = $jumlahOk === count($layanan);
@@ -29,13 +30,13 @@
             @include('beranda._stat', [
                 'label' => 'Basis pengetahuan',
                 'nilai' => $basis['total'] . ' dokumen',
-                'ket'   => 'Sinkron terakhir: ' . ($basis['sinkron_terakhir']
-                    ? Carbon::parse($basis['sinkron_terakhir'])->timezone(config('app.timezone'))->translatedFormat('d M Y H:i')
-                    : 'belum tercatat'),
-                'peringatan' => $belum
-                    ? count($belum) . ' dokumen belum terdaftar di config/dokumen.php, rujukannya tidak bisa diklik: ' . implode(', ', array_slice($belum, 0, 3)) . (count($belum) > 3 ? ', …' : '')
-                    : null,
-                'nada'  => $belum ? 'perhatian' : 'normal',
+                'ket'   => $basis['dimuat'] . ' dimuat ke chatbot · file di penyimpanan privat server',
+                'peringatan' => $tanpaFile
+                    ? count($tanpaFile) . ' dokumen tidak punya file di server: ' . implode(', ', array_slice($tanpaFile, 0, 3)) . (count($tanpaFile) > 3 ? ', …' : '')
+                    : ($belum
+                        ? count($belum) . ' dokumen belum dimuat atau perlu dimuat ulang: ' . implode(', ', array_slice($belum, 0, 3)) . (count($belum) > 3 ? ', …' : '')
+                        : null),
+                'nada'  => $tanpaFile || $belum ? 'perhatian' : 'normal',
                 'href'  => route('dokumen.index'),
             ])
 
@@ -155,22 +156,10 @@
                     <div class="{{ $ikonKelas }}">@include('layouts.partials.icon', ['name' => 'upload'])</div>
                     <div class="min-w-0">
                         <p class="font-medium text-[15px]">Unggah Dokumen</p>
-                        <p class="text-sm text-gray-500 truncate">Tambah file ke Google Drive</p>
+                        <p class="text-sm text-gray-500 truncate">Tambah file PDF ke basis pengetahuan</p>
                     </div>
                 </a>
 
-                {{-- Sinkron = POST, jadi pakai form (sama dengan tombol di halaman Dokumen) --}}
-                <form method="POST" action="{{ route('dokumen.sync') }}"
-                      onsubmit="const b=this.querySelector('button'); b.disabled=true; b.querySelector('[data-label]').textContent='Menyinkronkan…';">
-                    @csrf
-                    <button type="submit" class="{{ $kartu }} disabled:opacity-60 disabled:cursor-wait">
-                        <div class="{{ $ikonKelas }}">@include('layouts.partials.icon', ['name' => 'database'])</div>
-                        <div class="min-w-0">
-                            <p class="font-medium text-[15px]" data-label>Sinkron Drive</p>
-                            <p class="text-sm text-gray-500 truncate">Samakan database dengan folder Drive</p>
-                        </div>
-                    </button>
-                </form>
 
                 {{-- Pintasan Tanya Asisten AI disembunyikan. Ubah ke true untuk menampilkannya lagi. --}}
                 @php $tampilkanAsistenAi = false; @endphp

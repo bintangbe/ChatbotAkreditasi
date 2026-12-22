@@ -3,7 +3,7 @@
 namespace App\Services\Chatbot;
 
 use App\Models\Document;
-use App\Services\GoogleDriveService;
+use App\Services\PenyimpananDokumen;
 use RuntimeException;
 use Smalot\PdfParser\Config as KonfigurasiPdf;
 use Smalot\PdfParser\Parser;
@@ -11,10 +11,11 @@ use Throwable;
 
 /**
  * Memuat satu dokumen ke basis pengetahuan (pengganti node Download file, Data Loader,
- * Text Splitter, Loop Over Items, Wait, dan Pinecone insert).
+ * Text Splitter, Loop Over Items, Wait, dan Pinecone insert). PDF dibaca dari
+ * penyimpanan privat server (PenyimpananDokumen).
  *
  * Urutan aman: simpan vektor baru dulu, baru hapus vektor lama yang tidak terpakai.
- * ID vektor tetap ({idDrive}#h{halaman}#{urutan}), jadi memuat ulang menimpa, tidak
+ * ID vektor tetap ({kunci}#h{halaman}#{urutan}), jadi memuat ulang menimpa, tidak
  * menambah; dokumen tidak pernah kosong dan tidak pernah dobel.
  */
 class PemuatDokumen
@@ -27,7 +28,7 @@ class PemuatDokumen
     public const PENANDA_PERBAN_39 = 'Halaman dokumen asli';
 
     public function __construct(
-        private GoogleDriveService $drive,
+        private PenyimpananDokumen $penyimpanan,
         private MetadataDokumen $metadata,
         private KlienEmbedding $embedding,
         private KlienPinecone $pinecone,
@@ -36,7 +37,7 @@ class PemuatDokumen
     }
 
     /**
-     * @param  bool  $hanyaCek  true = hanya unduh, baca, dan pecah; tidak menulis ke Pinecone maupun database
+     * @param  bool  $hanyaCek  true = hanya baca dan pecah; tidak menulis ke Pinecone maupun database
      * @param  callable(string): void|null  $lapor
      * @return array{nama: string, md5: ?string, halaman_total: int, halaman_dipakai: int, halaman_dilewati: list<int>,
      *               potongan: int, karakter: int, metadata: array, disimpan: ?int, dihapus: ?int}
@@ -61,21 +62,22 @@ class PemuatDokumen
 
     private function jalankan(Document $dokumen, bool $hanyaCek, callable $lapor): array
     {
-        $idDrive = $dokumen->google_drive_id;
+        $kunci = $dokumen->kunci();
 
-        $lapor('mengunduh dari Google Drive');
-        $unduhan = $this->drive->unduh($idDrive);
+        $lapor('membaca file dari penyimpanan server');
+        $isi = $this->penyimpanan->isi($dokumen);
 
-        if (!str_starts_with($unduhan['isi'], '%PDF')) {
-            throw new RuntimeException('File di Drive bukan PDF.');
+        if (!str_starts_with($isi, '%PDF')) {
+            throw new RuntimeException('File di server bukan PDF.');
         }
 
-        $nama = $unduhan['nama'] !== '' ? $unduhan['nama'] : $dokumen->file_name;
-        $meta = $this->metadata->dari($nama, $idDrive);
+        $md5  = md5($isi);
+        $nama = $dokumen->file_name;
+        $meta = $this->metadata->dari($nama, $kunci);
 
         $lapor('membaca teks PDF');
-        $halaman = $this->bacaHalaman($unduhan['isi']);
-        unset($unduhan['isi']);
+        $halaman = $this->bacaHalaman($isi);
+        unset($isi);
 
         $this->periksaPerban39($nama, $halaman);
 
@@ -89,7 +91,7 @@ class PemuatDokumen
             }
 
             foreach ($this->pecah($teks) as $urutan => $isi) {
-                $potongan[] = ['id' => "{$idDrive}#h{$nomor}#{$urutan}", 'halaman' => $nomor, 'teks' => $isi];
+                $potongan[] = ['id' => "{$kunci}#h{$nomor}#{$urutan}", 'halaman' => $nomor, 'teks' => $isi];
             }
         }
 
@@ -99,7 +101,7 @@ class PemuatDokumen
 
         $laporan = [
             'nama'             => $nama,
-            'md5'              => $unduhan['md5'],
+            'md5'              => $md5,
             'halaman_total'    => count($halaman),
             'halaman_dipakai'  => count($halaman) - count($dilewati),
             'halaman_dilewati' => $dilewati,
@@ -130,25 +132,21 @@ class PemuatDokumen
             'metadata' => $meta + [
                 'loc.pageNumber' => $p['halaman'],
                 'text'           => $p['teks'],
-                'id_drive'       => $idDrive,
+                'kunci_dokumen'  => $kunci,
             ],
         ], $potongan, $vektor));
 
         // Baru setelah simpan berhasil: hapus ID lama yang tidak ada di set baru
         $baru = array_flip(array_column($potongan, 'id'));
-        $usang = array_values(array_filter($this->pinecone->daftarId($idDrive . '#'), fn ($id) => !isset($baru[$id])));
+        $usang = array_values(array_filter($this->pinecone->daftarId($kunci . '#'), fn ($id) => !isset($baru[$id])));
         if ($usang) {
             $this->pinecone->hapus($usang);
         }
         $laporan['dihapus'] = count($usang);
 
-        if ($dokumen->drive_md5 !== null && $unduhan['md5'] !== null && $dokumen->drive_md5 !== $unduhan['md5']) {
-            $dokumen->hapusCachePratinjau();
-        }
-
         $dokumen->forceFill([
-            'drive_md5'       => $unduhan['md5'],
-            'md5_dimuat'      => $unduhan['md5'],
+            'md5_berkas'      => $md5,
+            'md5_dimuat'      => $md5,
             'dimuat_pada'     => now(),
             'jumlah_potongan' => count($potongan),
             'galat_muat'      => null,
@@ -252,7 +250,7 @@ class PemuatDokumen
 
     /**
      * System message mengandalkan PDF PerBAN-PT 39 versi yang memuat label
-     * "Halaman dokumen asli". Kalau tidak ada, Drive masih berisi versi lama.
+     * "Halaman dokumen asli". Kalau tidak ada, file yang tersimpan masih versi lama.
      *
      * @param  array<int, string>  $halaman
      */
@@ -269,7 +267,7 @@ class PemuatDokumen
             }
         }
 
-        throw new RuntimeException('PDF PerBAN-PT 39 di Drive tidak memuat tulisan "' . self::PENANDA_PERBAN_39
-            . '". Kemungkinan masih versi lama: ganti filenya di Drive dengan versi yang memuat label tersebut, lalu muat ulang.');
+        throw new RuntimeException('PDF PerBAN-PT 39 tidak memuat tulisan "' . self::PENANDA_PERBAN_39
+            . '". Kemungkinan masih versi lama: ganti filenya lewat tombol Edit di halaman Dokumen dengan versi yang memuat label tersebut, lalu muat ulang.');
     }
 }

@@ -5,20 +5,20 @@ namespace App\Http\Controllers;
 use App\Models\Document;
 use App\Services\Chatbot\KlienPinecone;
 use App\Services\Chatbot\PemuatDokumen;
-use App\Services\DocumentSyncService;
-use App\Services\GoogleDriveService;
+use App\Services\DaftarDokumen;
 use App\Services\NotifikasiReferensi;
+use App\Services\PenyimpananDokumen;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controllers\HasMiddleware;
 use Illuminate\Routing\Controllers\Middleware;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
 /**
- * Manajemen dokumen yang tersinkron dengan Google Drive (khusus administrator).
+ * Manajemen dokumen (khusus administrator). File PDF disimpan di penyimpanan privat
+ * server (PenyimpananDokumen), tidak di layanan pihak ketiga.
  *
  * Lapisan proteksi: (1) route middleware peran:administrator di routes/web.php,
  * (2) middleware controller "can:kelola-dokumen" di bawah (Gate di AppServiceProvider),
@@ -58,12 +58,12 @@ class DocumentController extends Controller implements HasMiddleware
             'q'         => $q,
             'maksMb'    => self::MAKS_KB / 1024,
             // "Muat semua" hanya untuk 16 dokumen resmi, sama dengan isi basis pengetahuan iterasi 1
-            'idMuatSemua' => Document::whereIn('google_drive_id', array_values(config('dokumen.drive', [])))
+            'idMuatSemua' => Document::whereIn('google_drive_id', array_values(config('dokumen.resmi', [])))
                 ->orderBy('file_name')->get(['id', 'title'])->map(fn ($d) => ['id' => $d->id, 'judul' => $d->title])->values(),
         ]);
     }
 
-    public function store(Request $request, GoogleDriveService $drive, NotifikasiReferensi $notifikasi): RedirectResponse
+    public function store(Request $request, PenyimpananDokumen $penyimpanan, NotifikasiReferensi $notifikasi): RedirectResponse
     {
         $data = $request->validate([
             'title' => ['required', 'string', 'max:255'],
@@ -77,76 +77,43 @@ class DocumentController extends Controller implements HasMiddleware
             'file.max'       => 'Ukuran file maksimal ' . (self::MAKS_KB / 1024) . ' MB.',
         ]);
 
-        $file      = $request->file('file');
-        $namaDrive = $this->namaDrive($data['title'], $file->getClientOriginalExtension());
-        $mime      = $file->getMimeType() ?: $file->getClientMimeType();
-        $size      = (int) $file->getSize();
-
-        $driveFile = null;
+        $file     = $request->file('file');
+        $namaFile = $this->namaFile($data['title'], $file->getClientOriginalExtension());
+        $kunci    = $penyimpanan->buatKunci();
+        $berkas   = null;
 
         try {
-            // 1) Unggah dulu ke Drive (panggilan jaringan lama, jangan ditahan di dalam transaksi DB)
-            $driveFile = $drive->upload($file, $namaDrive);
-
-            // 2) Simpan metadata dalam transaksi
-            DB::beginTransaction();
+            $berkas = $penyimpanan->simpanUnggahan($kunci, $file);
 
             Document::create([
                 'title'             => $data['title'],
-                'file_name'         => $namaDrive,
-                'mime_type'         => $mime,
-                'file_size'         => $size,
-                'google_drive_id'   => $driveFile['id'],
-                'google_drive_link' => $driveFile['webViewLink'],
+                'file_name'         => $namaFile,
+                'mime_type'         => 'application/pdf',
+                'file_size'         => $berkas['ukuran'],
+                'google_drive_id'   => $kunci, // kunci dokumen (nama kolom lama)
+                'google_drive_link' => DaftarDokumen::urlLihat($kunci),
+                'path_berkas'       => $berkas['path'],
+                'md5_berkas'        => $berkas['md5'],
                 'uploaded_by'       => $request->user()->id,
             ]);
-
-            DB::commit();
         } catch (Throwable $e) {
-            if (DB::transactionLevel() > 0) {
-                DB::rollBack();
+            Log::error('Unggah dokumen gagal: ' . $e->getMessage(), ['exception' => $e]);
+
+            // Baris database tidak jadi dibuat: file yang sudah tersimpan dibersihkan supaya tidak yatim
+            if ($berkas) {
+                $penyimpanan->disk()->delete($berkas['path']);
             }
 
-            Log::error('Upload dokumen ke Google Drive gagal: ' . $e->getMessage(), ['exception' => $e]);
-
-            // DB sudah di-rollback; file di Drive harus ikut dibersihkan supaya tidak jadi yatim
-            if ($driveFile) {
-                try {
-                    $drive->delete($driveFile['id']);
-                } catch (Throwable $cleanup) {
-                    Log::warning("File Drive {$driveFile['id']} gagal dibersihkan: " . $cleanup->getMessage());
-                }
-            }
-
-            return back()->withInput()->withErrors(['file' => $this->pesanGagal('Dokumen gagal diunggah ke Google Drive. Silakan coba lagi.', $e)]);
+            return back()->withInput()->withErrors(['file' => $this->pesanGagal('Dokumen gagal diunggah. Silakan coba lagi.', $e)]);
         }
 
         $notifikasi->ditambahkan($data['title'], $request->user());
 
-        return redirect()->route('dokumen.index')->with('sukses', 'Dokumen "' . $data['title'] . '" berhasil diunggah ke Google Drive.');
+        return redirect()->route('dokumen.index')->with('sukses', 'Dokumen "' . $data['title'] . '" berhasil diunggah. Klik "Muat" agar isinya dipakai chatbot.');
     }
 
-    /** Sinkronkan tabel dokumen dengan isi folder Google Drive. */
-    public function sync(Request $request, DocumentSyncService $sync, NotifikasiReferensi $notifikasi): RedirectResponse
-    {
-        try {
-            $h = $sync->jalankan();
-        } catch (Throwable $e) {
-            Log::error('Sinkronisasi Google Drive gagal: ' . $e->getMessage(), ['exception' => $e]);
-
-            return back()->withErrors(['sinkron' => $this->pesanGagal('Sinkronisasi dengan Google Drive gagal, data tidak diubah.', $e)]);
-        }
-
-        $notifikasi->sinkron($h, $request->user());
-
-        return redirect()->route('dokumen.index')->with(
-            'sukses',
-            "Sinkronisasi selesai: {$h['baru']} dokumen baru, {$h['diperbarui']} diperbarui, {$h['dihapus']} dihapus. Total {$h['total']} dokumen."
-        );
-    }
-
-    /** Ubah judul (dan opsional ganti file). Nama file di Drive ikut diperbarui. */
-    public function update(Request $request, Document $document, GoogleDriveService $drive, NotifikasiReferensi $notifikasi): RedirectResponse
+    /** Ubah judul (dan opsional ganti file). Kunci dokumen tetap, jadi ID vektor dan tautan tidak berubah. */
+    public function update(Request $request, Document $document, PenyimpananDokumen $penyimpanan, NotifikasiReferensi $notifikasi): RedirectResponse
     {
         $data = $request->validateWithBag('edit', [
             'edit_title' => ['required', 'string', 'max:255'],
@@ -159,56 +126,44 @@ class DocumentController extends Controller implements HasMiddleware
             'edit_file.max'       => 'Ukuran file maksimal ' . (self::MAKS_KB / 1024) . ' MB.',
         ]);
 
-        $fileBaru  = $request->file('edit_file');
-        $ekstensi  = $fileBaru ? $fileBaru->getClientOriginalExtension() : pathinfo($document->file_name, PATHINFO_EXTENSION);
-        $namaDrive = $this->namaDrive($data['edit_title'], $ekstensi);
+        $fileBaru = $request->file('edit_file');
+        $ekstensi = $fileBaru ? $fileBaru->getClientOriginalExtension() : pathinfo($document->file_name, PATHINFO_EXTENSION);
+        $namaFile = $this->namaFile($data['edit_title'], $ekstensi);
 
-        if (!$fileBaru && $data['edit_title'] === $document->title && $namaDrive === $document->file_name) {
+        if (!$fileBaru && $data['edit_title'] === $document->title && $namaFile === $document->file_name) {
             return redirect()->route('dokumen.index')->with('sukses', 'Tidak ada perubahan pada dokumen.');
         }
 
         $judulLama = $document->title;
+        $perubahan = ['title' => $data['edit_title'], 'file_name' => $namaFile];
 
         try {
-            DB::beginTransaction();
-
-            $document->update([
-                'title'     => $data['edit_title'],
-                'file_name' => $namaDrive,
-            ]);
-
-            // Perbarui Drive sebelum commit: kalau gagal, perubahan di database ikut dibatalkan
-            $info = $drive->update($document->google_drive_id, $namaDrive, $fileBaru);
-
-            $document->update([
-                'google_drive_link' => $info['webViewLink'] ?: $document->google_drive_link,
-                'mime_type'         => $info['mimeType'] ?: $document->mime_type,
-                'file_size'         => $info['size'] ?: $document->file_size,
-                'drive_md5'         => $info['md5Checksum'] ?? $document->drive_md5,
-            ]);
-
-            DB::commit();
-        } catch (Throwable $e) {
-            if (DB::transactionLevel() > 0) {
-                DB::rollBack();
+            if ($fileBaru) {
+                // File lama ditimpa. Vektor lama tetap dipakai sampai dokumen dimuat ulang
+                // (status "Perlu dimuat ulang" karena md5_berkas berbeda dengan md5_dimuat).
+                $berkas = $penyimpanan->simpanUnggahan($document->kunci(), $fileBaru);
+                $perubahan += [
+                    'mime_type'   => 'application/pdf',
+                    'file_size'   => $berkas['ukuran'],
+                    'path_berkas' => $berkas['path'],
+                    'md5_berkas'  => $berkas['md5'],
+                ];
             }
 
+            $document->update($perubahan);
+        } catch (Throwable $e) {
             Log::error("Ubah dokumen #{$document->id} gagal: " . $e->getMessage(), ['exception' => $e]);
 
             return back()->withInput()->withErrors(
-                ['edit_title' => $this->pesanGagal('Dokumen gagal diperbarui di Google Drive, data tidak diubah. Silakan coba lagi.', $e)],
+                ['edit_title' => $this->pesanGagal('Dokumen gagal diperbarui. Silakan coba lagi.', $e)],
                 'edit'
             );
         }
 
-        if ($fileBaru) {
-            // File diganti: pratinjau lama tidak berlaku lagi
-            $document->hapusCachePratinjau();
-        }
-
         $notifikasi->diperbarui($data['edit_title'], $judulLama, (bool) $fileBaru, $request->user());
 
-        return redirect()->route('dokumen.index')->with('sukses', 'Dokumen "' . $data['edit_title'] . '" berhasil diperbarui di Google Drive dan database.');
+        return redirect()->route('dokumen.index')->with('sukses', 'Dokumen "' . $data['edit_title'] . '" berhasil diperbarui.'
+            . ($fileBaru ? ' Klik "Muat" agar chatbot memakai isi file yang baru.' : ''));
     }
 
     /**
@@ -235,54 +190,51 @@ class DocumentController extends Controller implements HasMiddleware
         ]);
     }
 
-    public function destroy(Request $request, Document $document, GoogleDriveService $drive, NotifikasiReferensi $notifikasi, KlienPinecone $pinecone): RedirectResponse
+    public function destroy(Request $request, Document $document, PenyimpananDokumen $penyimpanan, NotifikasiReferensi $notifikasi, KlienPinecone $pinecone): RedirectResponse
     {
         $judul = $document->title;
+        $kunci = $document->kunci();
 
         try {
-            DB::beginTransaction();
-
-            // Hapus baris DB dulu. Kalau penghapusan di Drive gagal, rollback
-            // mengembalikan baris tsb. sehingga DB dan Drive tetap konsisten.
             $document->delete();
-            $drive->delete($document->google_drive_id);
-
-            DB::commit();
         } catch (Throwable $e) {
-            if (DB::transactionLevel() > 0) {
-                DB::rollBack();
-            }
-
             Log::error("Hapus dokumen #{$document->id} gagal: " . $e->getMessage(), ['exception' => $e]);
 
-            return back()->withErrors(['hapus' => $this->pesanGagal('Dokumen gagal dihapus dari Google Drive, data tidak diubah. Silakan coba lagi.', $e)]);
+            return back()->withErrors(['hapus' => $this->pesanGagal('Dokumen gagal dihapus, data tidak diubah. Silakan coba lagi.', $e)]);
         }
 
         $notifikasi->dihapus($judul, $request->user());
 
-        $pesan = 'Dokumen "' . $judul . '" dihapus dari Google Drive dan database.';
+        $pesan = 'Dokumen "' . $judul . '" dihapus dari server dan database.';
+        $peringatan = [];
+
+        try {
+            $penyimpanan->hapus($document);
+        } catch (Throwable $e) {
+            Log::warning("File dokumen {$kunci} gagal dihapus dari penyimpanan: " . $e->getMessage());
+            $peringatan[] = 'File PDF-nya gagal dihapus dari penyimpanan server (storage/app/private/dokumen/' . $kunci . '.pdf).';
+        }
 
         // Vektornya ikut dihapus. Kalau Pinecone gagal, dokumen tetap terhapus dan admin diberi peringatan.
         try {
-            $ids = $pinecone->daftarId($document->google_drive_id . '#');
+            $ids = $pinecone->daftarId($kunci . '#');
             if ($ids) {
                 $pinecone->hapus($ids);
             }
             $pesan .= ' ' . count($ids) . ' potongan di basis pengetahuan ikut dihapus.';
-            $peringatan = null;
         } catch (Throwable $e) {
-            Log::warning("Vektor dokumen {$document->google_drive_id} gagal dihapus dari Pinecone: " . $e->getMessage());
-            $peringatan = 'Potongan dokumen ini di basis pengetahuan (Pinecone) gagal dihapus dan mungkin masih muncul di jawaban chatbot. '
-                . 'ID awalan untuk dihapus manual: ' . $document->google_drive_id . '#';
+            Log::warning("Vektor dokumen {$kunci} gagal dihapus dari Pinecone: " . $e->getMessage());
+            $peringatan[] = 'Potongan dokumen ini di basis pengetahuan (Pinecone) gagal dihapus dan mungkin masih muncul di jawaban chatbot. '
+                . 'ID awalan untuk dihapus manual: ' . $kunci . '#';
         }
 
         $redirect = redirect()->route('dokumen.index')->with('sukses', $pesan);
 
-        return $peringatan ? $redirect->with('peringatan', $peringatan) : $redirect;
+        return $peringatan ? $redirect->with('peringatan', implode(' ', $peringatan)) : $redirect;
     }
 
-    /** Nama file di Drive = judul + ekstensi. Karakter kontrol dan garis miring diganti spasi. */
-    private function namaDrive(string $judul, string $ekstensi): string
+    /** Nama file = judul + ekstensi. Karakter kontrol dan garis miring diganti spasi. */
+    private function namaFile(string $judul, string $ekstensi): string
     {
         $bersih = preg_replace('/[\x00-\x1F\x7F\/\\\\]+/u', ' ', $judul);
         $bersih = trim($bersih ?? $judul);

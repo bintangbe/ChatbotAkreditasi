@@ -5,9 +5,10 @@ namespace Tests\Feature\Chatbot;
 use App\Models\Document;
 use App\Services\Chatbot\MetadataDokumen;
 use App\Services\Chatbot\PemuatDokumen;
-use App\Services\GoogleDriveService;
+use App\Services\PenyimpananDokumen;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
 use Mockery;
 use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
@@ -51,7 +52,7 @@ class PemuatDokumenTest extends TestCase
         $this->assertSame($judul, $m['judul_dokumen']);
         $this->assertSame($led, $m['kriteria_led']);
         $this->assertSame($nama . '.pdf', $m['nama_dokumen']);
-        $this->assertSame('https://drive.google.com/file/d/IDUJI/view', $m['file_url']);
+        $this->assertSame('/asisten-ai/dokumen/IDUJI', $m['file_url']); // penampil di aplikasi, bukan Google Drive
     }
 
     public function test_kode_dan_kategori_mengikuti_aturan_n8n(): void
@@ -127,18 +128,17 @@ class PemuatDokumenTest extends TestCase
             'chatbot.pinecone.namespace' => 'laravel-v1',
         ]);
 
+        Storage::fake('local');
+        Storage::disk('local')->put('dokumen/DRV16.pdf', '%PDF-uji');
         $dok = Document::create([
             'title' => '1.6', 'file_name' => '1_6_Standar_Sarpras_Pembelajaran.pdf', 'file_size' => 1,
-            'google_drive_id' => 'DRV16', 'google_drive_link' => 'https://drive.google.com/file/d/DRV16/view',
+            'google_drive_id' => 'DRV16', 'google_drive_link' => 'x',
+            'path_berkas' => 'dokumen/DRV16.pdf', 'md5_berkas' => md5('%PDF-uji'),
         ]);
-
-        $drive = Mockery::mock(GoogleDriveService::class);
-        $drive->shouldReceive('unduh')->with('DRV16')->andReturn(['isi' => '%PDF-uji', 'nama' => '1_6_Standar_Sarpras_Pembelajaran.pdf', 'md5' => 'md5baru']);
-        $this->app->instance(GoogleDriveService::class, $drive);
 
         // PDF palsu: 3 halaman, halaman 2 terlalu pendek
         $pemuat = Mockery::mock(PemuatDokumen::class, [
-            $drive, app(MetadataDokumen::class), app(\App\Services\Chatbot\KlienEmbedding::class),
+            app(PenyimpananDokumen::class), app(MetadataDokumen::class), app(\App\Services\Chatbot\KlienEmbedding::class),
             app(\App\Services\Chatbot\KlienPinecone::class), app(\App\Services\Chatbot\PencarianDokumen::class),
         ])->makePartial();
         $pemuat->shouldReceive('bacaHalaman')->andReturn([
@@ -174,10 +174,12 @@ class PemuatDokumenTest extends TestCase
         Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/vectors/upsert')
             && array_column($r['vectors'], 'id') === ['DRV16#h1#0', 'DRV16#h3#0']
             && $r['vectors'][0]['metadata']['loc.pageNumber'] === 1
-            && $r['vectors'][0]['metadata']['kriteria_led'] === 'C2, C5');
+            && $r['vectors'][0]['metadata']['kriteria_led'] === 'C2, C5'
+            && $r['vectors'][0]['metadata']['kunci_dokumen'] === 'DRV16'
+            && $r['vectors'][0]['metadata']['file_url'] === '/asisten-ai/dokumen/DRV16');
 
         $dok->refresh();
-        $this->assertSame('md5baru', $dok->md5_dimuat);
+        $this->assertSame(md5('%PDF-uji'), $dok->md5_dimuat);
         $this->assertSame(2, $dok->jumlah_potongan);
         $this->assertNull($dok->galat_muat);
         $this->assertSame(Document::BASIS_DIMUAT, $dok->statusBasis());
@@ -191,16 +193,15 @@ class PemuatDokumenTest extends TestCase
         $this->siapkanSkema();
         Http::preventStrayRequests();
 
+        Storage::fake('local');
+        Storage::disk('local')->put('dokumen/DRV39.pdf', '%PDF-uji');
         $dok = Document::create([
             'title' => '39', 'file_name' => 'Lampiran PerBAN-PT 39 2025 Kriteria Melampaui SN DIkti Prodi LAM Infokom.pdf',
-            'file_size' => 1, 'google_drive_id' => 'DRV39', 'google_drive_link' => 'x',
+            'file_size' => 1, 'google_drive_id' => 'DRV39', 'google_drive_link' => 'x', 'path_berkas' => 'dokumen/DRV39.pdf',
         ]);
 
-        $drive = Mockery::mock(GoogleDriveService::class);
-        $drive->shouldReceive('unduh')->andReturn(['isi' => '%PDF-uji', 'nama' => $dok->file_name, 'md5' => 'm']);
-
         $pemuat = Mockery::mock(PemuatDokumen::class, [
-            $drive, app(MetadataDokumen::class), app(\App\Services\Chatbot\KlienEmbedding::class),
+            app(PenyimpananDokumen::class), app(MetadataDokumen::class), app(\App\Services\Chatbot\KlienEmbedding::class),
             app(\App\Services\Chatbot\KlienPinecone::class), app(\App\Services\Chatbot\PencarianDokumen::class),
         ])->makePartial();
         $pemuat->shouldReceive('bacaHalaman')->andReturn([1 => str_repeat('Elemen penilaian tanpa label halaman. ', 3)]);
@@ -216,9 +217,9 @@ class PemuatDokumenTest extends TestCase
         Http::assertNothingSent();
     }
 
-    public function test_status_perlu_dimuat_ulang_bila_md5_drive_berubah(): void
+    public function test_status_perlu_dimuat_ulang_bila_file_diganti(): void
     {
-        $d = new Document(['drive_md5' => 'baru']);
+        $d = new Document(['md5_berkas' => 'baru']);
         $d->md5_dimuat = 'lama';
         $this->assertSame(Document::BASIS_PERLU_ULANG, $d->statusBasis());
 

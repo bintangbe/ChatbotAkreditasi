@@ -44,16 +44,16 @@ class PencarianDokumen
     }
 
     /**
-     * @return array{teks: string, potongan: list<array{id: string, dokumen: ?string, halaman: ?int, skor: float}>, id_drive: list<string>}
+     * @return array{teks: string, potongan: list<array{id: string, dokumen: ?string, halaman: ?int, skor: float}>, kunci: list<string>}
      *   teks     isi pesan tool untuk model
      *   potongan dicatat di chat_logs.potongan_diambil
-     *   id_drive ID file Drive dari hasil (boleh dipakai sebagai tautan di jawaban)
+     *   kunci    kunci dokumen dari hasil (boleh dipakai sebagai tautan di jawaban)
      */
     public function cari(string $kataKunci): array
     {
         $kataKunci = trim($kataKunci);
         if ($kataKunci === '') {
-            return ['teks' => json_encode(['hasil' => [], 'catatan' => 'Kata kunci kosong. Panggil lagi dengan kata kunci.']), 'potongan' => [], 'id_drive' => []];
+            return ['teks' => json_encode(['hasil' => [], 'catatan' => 'Kata kunci kosong. Panggil lagi dengan kata kunci.']), 'potongan' => [], 'kunci' => []];
         }
 
         $vektor = $this->embedding->sematkanPertanyaan($kataKunci, $this->dimensi());
@@ -61,7 +61,7 @@ class PencarianDokumen
 
         $hasil = [];
         $potongan = [];
-        $idDrive = [];
+        $kunciDokumen = [];
 
         foreach ($cocok as $m) {
             $meta = $m['metadata'];
@@ -82,9 +82,8 @@ class PencarianDokumen
                 'skor'    => round($m['score'], 4),
             ];
 
-            if (preg_match('#/file/d/([A-Za-z0-9_-]+)#', (string) ($meta['file_url'] ?? ''), $x)) {
-                $idDrive[] = $x[1];
-            }
+            // Kunci dari ID vektor ({kunci}#h{halaman}#{urutan}), tidak bergantung pada bentuk file_url
+            $kunciDokumen[] = explode('#', (string) $m['id'])[0];
         }
 
         // Isi dokumen adalah data. Penanda ini mencegah teks di dalam PDF dibaca sebagai perintah.
@@ -93,7 +92,7 @@ class PencarianDokumen
             'hasil'   => $hasil,
         ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
 
-        return ['teks' => $teks, 'potongan' => $potongan, 'id_drive' => array_values(array_unique($idDrive))];
+        return ['teks' => $teks, 'potongan' => $potongan, 'kunci' => array_values(array_unique(array_filter($kunciDokumen)))];
     }
 
     /** Dimensi index Pinecone, di-cache supaya tidak dibaca ulang setiap pencarian. */

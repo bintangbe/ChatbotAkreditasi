@@ -10,6 +10,7 @@ Yang belum diuji ditulis "belum diuji".
 | Tech stack tanpa n8n | Seluruh workflow n8n (tanya-jawab dan pemuatan dokumen) dipindah ke kelas PHP di `app/Services/Chatbot/` dengan HTTP client Laravel. Tidak ada n8n, LangChain, atau Python di jalur jawaban. Workflow lama diarsipkan di `docs/arsip-n8n/`. |
 | Lebih dari satu API LLM | Dua penyedia dari perusahaan berbeda: Google Gemini (dua model) dan OpenRouter (model NVIDIA Nemotron). Jika satu model gagal, sistem pindah ke model berikutnya (failover). |
 | API LLM yang lebih murah | Semua model memakai paket gratis: Gemini paket gratis dan model `:free` di OpenRouter. Halaman Pengujian menampilkan perkiraan biaya bila suatu saat memakai paket berbayar. |
+| (Tambahan) Keamanan file dokumen | PDF dipindahkan dari Google Drive ke penyimpanan privat server (`storage/app/private/dokumen`). Di iterasi 1, file Drive dibagikan dengan izin "siapa saja yang punya link boleh melihat". Sekarang PDF hanya bisa dibuka lewat aplikasi setelah login. |
 
 ## 2. Dari node n8n ke kelas Laravel
 
@@ -24,8 +25,8 @@ Node workflow iterasi 1 (`docs/arsip-n8n/ChatbotAsisten (8).json`) dan pengganti
 | searchdocuments1 (Pinecone, `retrieve-as-tool`) | `topK: 8`, deskripsi tool 3.439 karakter | `PencarianDokumen` (tool `cari_dokumen`, deskripsi sama persis) dan `KlienPinecone::query()` |
 | Embeddings Google Gemini | model bawaan node | `KlienEmbedding` dengan `gemini-embedding-001` (3.072 dimensi, `RETRIEVAL_QUERY` untuk pertanyaan, `RETRIEVAL_DOCUMENT` untuk dokumen) |
 | When clicking 'Execute workflow' (pemicu manual) | dijalankan dari editor n8n | Perintah `php artisan dokumen:muat --semua` atau tombol **Muat** / **Muat semua** di halaman Dokumen |
-| Search files and folders (Google Drive) | semua PDF di folder Drive | Tabel `documents` (diisi `DocumentSyncService` dari Google Drive); yang dimuat hanya 16 dokumen resmi di `config/dokumen.php` |
-| Download file | unduh dari Drive | `GoogleDriveService::unduh()` |
+| Search files and folders (Google Drive) | semua PDF di folder Drive | Tabel `documents`; file diunggah di halaman Dokumen ke penyimpanan privat server. "Muat semua" memuat 16 dokumen resmi di `config/dokumen.php` |
+| Download file | unduh dari Drive | `PenyimpananDokumen::isi()`: baca PDF dari `storage/app/private/dokumen/{kunci}.pdf` |
 | Edit Fields | 8 field metadata | `MetadataDokumen::dari()` dengan satu perbaikan: dokumen PerBAN-PT diberi `kriteria_led` "Tidak diketahui" |
 | Loop Over Items dan Wait | jeda tetap 60 detik per dokumen | `PemuatDokumen` memuat satu dokumen per permintaan; `KlienEmbedding` hanya menunggu bila Gemini membalas 429 (15, 30, 60, 120, 120 detik) |
 | Membaca dan mengekstrak teks mentah dari file PDF (Default Data Loader) | `splitPages: true` | `PemuatDokumen::bacaHalaman()` dengan pustaka `smalot/pdfparser` 2.15, per halaman |
@@ -44,7 +45,7 @@ flowchart LR
     L -->|"chat/completions + embedding"| G["Google Gemini API (paket gratis)"]
     L -->|"chat/completions (cadangan)"| O["OpenRouter API (model :free)"]
     L -->|"query, upsert, hapus"| P[("Pinecone, namespace laravel-v1")]
-    L -->|"unduh PDF"| D["Google Drive"]
+    L -->|"baca / simpan PDF"| D[("Penyimpanan privat server: storage/app/private/dokumen")]
 ```
 
 ### 3.2 Alur tanya-jawab
@@ -80,7 +81,7 @@ sequenceDiagram
             K-->>A: GagalLlm → catat percobaan, pindah model, mulai dari pertanyaan awal
         end
     end
-    A->>A: periksaTautan(): buang tautan Drive yang bukan dari dokumen
+    A->>A: periksaTautan(): buang tautan ke dokumen asing, tautan Drive lama diganti ke penampil aplikasi
     A-->>S: jawaban, model, token, percobaan, potongan
     S->>DB: simpan satu baris (status, durasi, rujukan, model, token)
     S-->>C: reply + sources
@@ -91,15 +92,15 @@ sequenceDiagram
 
 ```mermaid
 flowchart TD
-    A["Tombol Muat / dokumen:muat"] --> B["Unduh PDF dari Google Drive"]
+    A["Tombol Muat / dokumen:muat"] --> B["Baca PDF dari penyimpanan privat server"]
     B --> C{"Diawali %PDF?"}
     C -- tidak --> X["Catat galat_muat, berhenti"]
     C -- ya --> D["MetadataDokumen: judul, tahun, jenis, kategori, kode, kriteria LED, file_url"]
     D --> E["Baca teks per halaman (smalot/pdfparser)"]
     E --> F["Pecah per halaman: 3.000 karakter, tumpang tindih 200, buang potongan < 30 karakter"]
     F --> G["Embedding gemini-embedding-001 (batch 20, tunggu bila 429)"]
-    G --> H["Upsert ke Pinecone namespace laravel-v1, ID = idDrive#hHalaman#urutan"]
-    H --> I["Hapus vektor lama dengan awalan idDrive# yang tidak dipakai lagi"]
+    G --> H["Upsert ke Pinecone namespace laravel-v1, ID = kunci#hHalaman#urutan"]
+    H --> I["Hapus vektor lama dengan awalan kunci# yang tidak dipakai lagi"]
     I --> J["Simpan md5_dimuat, dimuat_pada, jumlah_potongan di tabel documents"]
 ```
 
@@ -117,11 +118,14 @@ Semua kolom baru boleh kosong (nullable), jadi data penelitian lama tidak beruba
 | | `token_masuk`, `token_keluar` | int | total token semua panggilan |
 | | `percobaan` | json | model yang gagal beserta jenis kegagalan, kode HTTP, dan lama |
 | | `potongan_diambil` | json | ID vektor, dokumen, halaman, dan skor potongan yang diambil |
-| `documents` | `drive_md5` | varchar(32) | md5 file di Drive saat sinkron terakhir |
+| `documents` | `drive_md5` | varchar(32) | md5 file di Drive saat sinkron terakhir (tidak dipakai lagi setelah PDF pindah ke server; nilainya dibiarkan) |
 | | `md5_dimuat` | varchar(32) | md5 file yang terakhir berhasil dimuat ke Pinecone |
 | | `dimuat_pada` | timestamp | waktu muat terakhir |
 | | `jumlah_potongan` | int | jumlah vektor dokumen di Pinecone |
 | | `galat_muat` | text | alasan gagal muat terakhir |
+| | `path_berkas` | varchar(255) | lokasi PDF di penyimpanan privat server (`dokumen/{kunci}.pdf`) |
+| | `md5_berkas` | varchar(32) | md5 file yang tersimpan; berbeda dengan `md5_dimuat` berarti perlu dimuat ulang |
+| `documents` (kolom lama) | `google_drive_id` | varchar(100), unik | dipakai sebagai **kunci dokumen** (nama kolom lama tidak diubah): 16 dokumen resmi memakai ID Drive lama supaya ID vektor dan tautan tetap sama; unggahan baru memakai ULID |
 | `test_runs` | `mesin` | varchar(20) | `laravel` untuk run baru, kosong untuk run iterasi 1 |
 | | `model_uji` | varchar(150) | kosong = seperti pengguna (dengan cadangan), diisi = satu model tanpa cadangan |
 | | `jeda_detik` | smallint | jeda antarsoal (tidak dihitung sebagai waktu respons) |
@@ -148,6 +152,7 @@ Semua kolom baru boleh kosong (nullable), jadi data penelitian lama tidak beruba
 | Ukuran potongan | 3.000 karakter, tumpang tindih 200, minimal 30 karakter, per halaman |
 | topK | 8 |
 | Dokumen | 16 dokumen resmi, 255 halaman berisi teks, 255 potongan |
+| Penyimpanan dokumen | `storage/app/private/dokumen/{kunci}.pdf` (disk `local`), hanya disajikan lewat route yang butuh login; pengguna biasa hanya bisa membuka dokumen yang menjadi rujukan chatbot |
 | Versi prompt | `v3.0-laravel` (dicatat di `chat_logs.versi_prompt` dan `test_runs.versi_prompt`) |
 
 ## 6. System message final
@@ -284,12 +289,16 @@ Dijalankan pada aplikasi asli dengan API asli.
 | 6 | Memuat dokumen 1.6 dua kali | Jumlah vektor tidak bertambah | Berhasil: 14 vektor, lalu tetap 14 |
 | 7 | Memuat 16 dokumen (`dokumen:muat --semua`) | Semua dokumen termuat, jumlah vektor = jumlah potongan di database | Berhasil: 255 potongan, 0 gagal, `laravel-v1` = 255; lima kali Gemini membalas 429 dan ditunggu otomatis |
 | 8 | Namespace iterasi 1 setelah semua pemuatan | Tidak berubah | Berhasil: tetap 255 vektor |
-| 9 | Status Sistem di beranda administrator | Empat layanan dicek tanpa memakai token | Berhasil: Gemini, OpenRouter (44 dari 50 kuota gratis tersisa saat itu), Pinecone (255 vektor), Google Drive semuanya OK |
+| 9 | Status Sistem di beranda administrator | Empat layanan dicek tanpa memakai token | Berhasil: Gemini, OpenRouter (44 dari 50 kuota gratis tersisa saat itu), Pinecone (255 vektor), Google Drive semuanya OK. Setelah Google Drive dilepas, layanan keempat menjadi "Penyimpanan dokumen"; tampilan baru ini belum dicek di browser |
 | 10 | Tombol Muat dan Muat semua di halaman Dokumen (browser) | Status berubah menjadi "dimuat" | Dinyatakan sudah dicoba oleh pengguna; hasilnya tidak dicatat terpisah |
 | 11 | Kartu Referensi dan pratinjau halaman di halaman chat | Kartu muncul dan pratinjau tampil saat diarahkan | Belum diuji terpisah. Dari data: `extractSources()` menghasilkan 1 tautan untuk #226 dan #227 |
 | 12 | Log Chatbot menampilkan model, token, dan tanda "memakai cadangan" | Rincian tampil per baris | Belum diuji di browser |
 | 13 | Uji akurasi per model di halaman Pengujian dan tab Perbandingan Model | Metrik per model terisi | Belum diuji (menunggu run 20 soal) |
 | 14 | Kuota habis (429) saat uji, lalu tombol Lanjutkan | Run berhenti dengan pesan, Lanjutkan hanya mengirim soal tersisa | Belum diuji dengan API asli |
+| 15 | Menyalin 16 PDF dari Google Drive ke penyimpanan privat server | md5 file di server sama dengan md5 di Drive | Berhasil: 16 dari 16 sama (15,5 MB); dijalankan ulang: 16 "sudah ada" |
+| 16 | Memuat ulang 16 dokumen dari penyimpanan server (`dokumen:muat --semua`) | 255 potongan, namespace iterasi 1 tidak berubah | Berhasil: 255 halaman, 255 potongan, 0 gagal; `laravel-v1` = 255, namespace bawaan tetap 255 |
+| 17 | Pertanyaan nyata setelah pemindahan (`chatbot:tanya`) | Jawaban merujuk dokumen dengan tautan ke aplikasi, bukan ke Drive | Berhasil (chat_logs #230): 1 rujukan, 1 kartu, 0 tautan Drive. Ditemukan: model menambah host karangan di depan tautan (`https://storage.googleapis.com/asisten-ai/dokumen/...`). Sudah diperbaiki: tautan dokumen yang sah selalu ditulis ulang ke alamat aplikasi |
+| 18 | Unggah, buka, dan pratinjau PDF di browser (halaman Dokumen dan chat) | PDF tampil hanya untuk pengguna yang masuk | Belum diuji di browser; diuji lewat tes otomatis (`HalamanDokumenTest`) |
 
 ## 8. Pengujian White Box
 
@@ -299,17 +308,16 @@ Tes otomatis PHPUnit (`php artisan test`). Semua permintaan HTTP dipalsukan (`Ht
 |---|---|---|---|
 | `Unit\Chatbot\PromptTest` | 3 | panjang system message 15.351 karakter, salah ketik sudah diperbaiki, sama dengan JSON iterasi 1 kecuali salah ketik | Lulus |
 | `Feature\Chatbot\KlienLayananTest` | 14 | klien LLM, embedding, dan Pinecone: pesan assistant dikirim utuh, temperature dan batas token, penggolongan kode HTTP, jawaban kosong, model tanpa kunci, task type dan header embedding, tunggu 429, hanya menulis ke namespace baru | Lulus |
-| `Feature\Chatbot\AgenAkreditasiTest` | 25 | putaran tool, pesan assistant dikirim utuh, failover untuk 12 jenis kegagalan, mulai ulang di model berikutnya, semua model gagal, satu model tanpa failover, batas 5 putaran, batas 60 detik, memori, penyaringan tautan, bentuk hasil `tanya()`, perintah `chatbot:tanya` | Lulus |
+| `Feature\Chatbot\AgenAkreditasiTest` | 27 | putaran tool, pesan assistant dikirim utuh, failover untuk 12 jenis kegagalan, mulai ulang di model berikutnya, semua model gagal, satu model tanpa failover, batas 5 putaran, batas 60 detik, memori, penyaringan tautan, bentuk hasil `tanya()`, perintah `chatbot:tanya` | Lulus |
 | `Feature\Chatbot\PemuatDokumenTest` | 23 | metadata 16 dokumen sesuai tabel acuan, kode dan kategori, pemecahan teks (halaman pendek, batas kalimat, tanpa tanda baca), simpan lalu hapus vektor lama, muat ulang, PerBAN 39 versi lama ditolak, status perlu dimuat ulang | Lulus |
-| `Feature\Chatbot\HalamanDokumenTest` | 5 | tombol Muat hanya untuk administrator, muat berhasil/gagal, hapus dokumen beserta vektornya, Pinecone gagal tetapi dokumen terhapus dengan peringatan | Lulus |
-| `Feature\Chatbot\SinkronMd5Test` | 2 | md5 berubah: perlu dimuat ulang dan cache pratinjau dihapus; md5 sama: cache tidak disentuh | Lulus |
-| `Feature\Chatbot\StatusSistemTest` | 3 | empat layanan dicek tanpa memakai token, kegagalan dilaporkan per layanan, tanda memakai cadangan | Lulus |
+| `Feature\Chatbot\HalamanDokumenTest` | 11 | unggah ke penyimpanan privat, file bukan PDF ditolak, ganti file membuat status perlu dimuat ulang, tombol Muat hanya untuk administrator, muat berhasil/gagal, hapus dokumen beserta file dan vektornya, Pinecone gagal tetapi dokumen terhapus dengan peringatan, tamu diarahkan ke login, dokumen yang belum dimuat hanya bisa dibuka administrator | Lulus |
+| `Feature\Chatbot\StatusSistemTest` | 4 | empat layanan dicek tanpa memakai token, kegagalan dilaporkan per layanan, tanda memakai cadangan, dokumen tanpa file di server dilaporkan | Lulus |
 | `Feature\Chatbot\PengujianModelTest` | 12 | run satu model, jeda, 429 tidak menjadi hasil tetapi tercatat, berhenti dan Lanjutkan, baris perbandingan, harga, label run iterasi 1 | Lulus |
 | `Unit\Chatbot\DeteksiRujukanTest` | 2 | rujukan dan kartu Referensi tetap terdeteksi walau nama dokumen ditebalkan | Lulus |
 | `Feature\AkurasiBukuTest`, `Feature\HasilUatTest` | 3 + 7 | angka di buku (tes lama, tidak diubah) | Lulus |
 | `Feature\ExampleTest` | 1 | bawaan Laravel: `GET /` harus 200 | Gagal sejak sebelum revisi (halaman awal dialihkan ke login, 302) |
 
-Total: **100 lulus, 1 gagal** (`ExampleTest`). Sebelum revisi: 11 lulus, 1 gagal (tes yang sama).
+Total: **107 lulus, 1 gagal** (`ExampleTest`). `SinkronMd5Test` dihapus bersama fitur Sinkron Drive. Sebelum revisi: 11 lulus, 1 gagal (tes yang sama).
 
 ## 9. Hasil iterasi 1
 
@@ -322,4 +330,7 @@ Hasil sistem tanpa n8n diperoleh dari run uji 20 soal per model di halaman Pengu
 - **Data paket gratis Gemini.** Pada paket gratis, Google dapat memakai isi permintaan dan jawaban untuk mengembangkan produknya. Karena itu, jangan memasukkan data rahasia ke chatbot selama memakai paket gratis.
 - **Daftar model gratis OpenRouter bisa berubah.** Model `:free` dapat dihapus atau dibatasi penyedianya kapan saja. Saat pemilihan model (Tahap 1), dua dari empat kandidat sedang menolak dengan 429 dari penyedia. Nama model diatur di `.env`, jadi bisa diganti tanpa mengubah kode.
 - **Format jawaban berbeda antarmodel.** Prompt yang sama dipakai untuk semua model, tetapi gaya penulisannya berbeda. Pada percobaan #228, Nemotron menebalkan nama dokumen (`**1.3 Standar Proses Pembelajaran** (…, Halaman: 9)`), sehingga awalnya rujukan tidak terdeteksi (0). Sudah diperbaiki: tanda `*` dibuang sebelum pencocokan rujukan (`ChatbotService::tanpaPenekanan()`). Diperiksa ulang pada 101 jawaban sukses di database (hanya baca): 99 hasilnya sama, #228 kini terdeteksi 1 rujukan, dan #4 (iterasi 1) kini terdeteksi 1 rujukan yang memang ada di jawabannya. Nilai yang sudah tersimpan di database tidak diubah. Model lain bisa saja memakai format lain yang belum dikenali.
+- **File PDF hanya ada di server aplikasi.** Folder `storage/app/private/dokumen` tidak ikut Git, jadi harus dicadangkan sendiri dan disalin manual saat aplikasi dipindah ke server lain.
+- **Isi dokumen tetap dikirim ke layanan luar.** PDF tidak lagi dibagikan lewat Google Drive, tetapi potongan teksnya tetap disimpan di Pinecone dan dikirim ke Gemini atau OpenRouter saat menjawab.
+- **File lama di Google Drive** masih ada dan masih bisa dibuka siapa saja yang punya tautannya, sampai pemiliknya mencabut izin berbagi atau menghapusnya di Drive.
 - **Waktu respons** bergantung pada antrean penyedia gratis dan jumlah putaran pencarian.

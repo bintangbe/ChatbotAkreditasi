@@ -2,6 +2,8 @@
 
 namespace App\Services\Chatbot;
 
+use App\Services\DaftarDokumen;
+
 /**
  * Putaran agen (pengganti node "AI Agent"): model meminta pencarian lewat tool
  * cari_dokumen, hasilnya dikirim balik, lalu model menyusun jawaban.
@@ -12,6 +14,7 @@ class AgenAkreditasi
         private PengelolaLlm $pengelola,
         private PencarianDokumen $pencarian,
         private MemoriPercakapan $memori,
+        private DaftarDokumen $daftar,
     ) {
     }
 
@@ -38,7 +41,7 @@ class AgenAkreditasi
             $putaran = 0;
             $jumlahCari = 0;
             $potongan = [];
-            $idDrive = [];
+            $kunciDokumen = [];
 
             while (true) {
                 // Setelah batas putaran: definisi tool tetap dikirim (riwayat berisi pemanggilan tool),
@@ -56,7 +59,7 @@ class AgenAkreditasi
                         'jawaban'  => $r['konten'],
                         'pencarian' => $jumlahCari,
                         'potongan' => $potongan,
-                        'id_drive' => $idDrive,
+                        'kunci'    => $kunciDokumen,
                     ];
                 }
 
@@ -72,7 +75,7 @@ class AgenAkreditasi
                         $jumlahCari++;
                         $isi = $hasil['teks'];
                         $potongan = array_merge($potongan, $hasil['potongan']);
-                        $idDrive = array_merge($idDrive, $hasil['id_drive']);
+                        $kunciDokumen = array_merge($kunciDokumen, $hasil['kunci']);
                     }
 
                     $pesan[] = ['role' => 'tool', 'tool_call_id' => $tc['id'], 'content' => $isi];
@@ -80,7 +83,7 @@ class AgenAkreditasi
             }
         }, $hanyaModel);
 
-        $jawaban = $h['berhasil'] ? $this->periksaTautan($h['hasil']['jawaban'], $h['hasil']['id_drive']) : null;
+        $jawaban = $h['berhasil'] ? $this->periksaTautan($h['hasil']['jawaban'], $h['hasil']['kunci']) : null;
 
         return [
             'status'           => $h['status'],
@@ -98,30 +101,46 @@ class AgenAkreditasi
     }
 
     /**
-     * Tautan Google Drive di jawaban hanya boleh menunjuk ke file yang terdaftar di
-     * config/dokumen.php atau yang muncul di hasil pencarian. Tautan lain diubah
-     * menjadi teks biasa: tautan Markdown tinggal labelnya, URL polos dihapus.
+     * Tautan dokumen di jawaban (penampil aplikasi /asisten-ai/dokumen/{kunci}, atau tautan
+     * Google Drive lama) hanya boleh menunjuk ke dokumen terdaftar (DaftarDokumen) atau yang
+     * muncul di hasil pencarian. Tautan yang sah selalu ditulis ulang menjadi alamat penampil
+     * aplikasi: model kadang menambah host karangan di depan alamat relatif (mis.
+     * "https://storage.googleapis.com/asisten-ai/dokumen/..."), dan tautan Drive lama juga
+     * diarahkan ke aplikasi. Tautan lain diubah menjadi teks biasa: tautan Markdown tinggal
+     * labelnya, URL polos dihapus.
      *
-     * @param  list<string>  $idTambahan  ID Drive dari hasil pencarian
+     * @param  list<string>  $kunciTambahan  kunci dokumen dari hasil pencarian
      */
-    public function periksaTautan(string $jawaban, array $idTambahan = []): string
+    public function periksaTautan(string $jawaban, array $kunciTambahan = []): string
     {
-        $boleh = array_flip(array_merge(array_values(config('dokumen.drive', [])), $idTambahan));
+        $boleh = array_flip(array_merge($this->daftar->kunci(), $kunciTambahan));
 
-        $sah = function (string $url) use ($boleh): bool {
-            if (!preg_match('#(?:/d/|[?&]id=)([A-Za-z0-9_-]+)#', $url, $m)) {
-                return false;
+        // null = tidak sah; string = URL yang dipakai
+        $periksa = function (string $url) use ($boleh): ?string {
+            if (!preg_match('#/asisten-ai/dokumen/([A-Za-z0-9_-]+)#', $url, $m)
+                && !preg_match('#(?:/d/|[?&]id=)([A-Za-z0-9_-]+)#', $url, $m)) {
+                return null;
             }
 
-            return isset($boleh[$m[1]]);
+            if (!isset($boleh[$m[1]])) {
+                return null;
+            }
+
+            $halaman = preg_match('#[\#?&]page=(\d+)#', $url, $p) ? (int) $p[1] : null;
+
+            return DaftarDokumen::urlLihat($m[1], $halaman);
         };
 
-        $pola = '(?:https?://)?(?:drive|docs)\.google\.com/[^\s)\]>]*';
+        $pola = '(?:(?:https?://)?(?:drive|docs)\.google\.com/[^\s)\]>]*|(?:https?://[^\s/)\]>]+)?/asisten-ai/dokumen/[^\s)\]>]*)';
 
         // 1) Tautan Markdown [label](url)
-        $jawaban = preg_replace_callback('#\[([^\]]*)\]\((' . $pola . ')\)#i', fn ($m) => $sah($m[2]) ? $m[0] : $m[1], $jawaban);
+        $jawaban = preg_replace_callback('#\[([^\]]*)\]\((' . $pola . ')\)#i', function ($m) use ($periksa) {
+            $url = $periksa($m[2]);
 
-        // 2) URL polos yang tersisa (yang sah dibiarkan, termasuk yang ada di dalam tautan Markdown)
-        return preg_replace_callback('#(?<!\]\()' . $pola . '#i', fn ($m) => $sah($m[0]) ? $m[0] : '', $jawaban);
+            return $url === null ? $m[1] : '[' . $m[1] . '](' . $url . ')';
+        }, $jawaban);
+
+        // 2) URL polos yang tersisa (yang ada di dalam tautan Markdown sudah diperiksa di langkah 1)
+        return preg_replace_callback('#(?<!\]\()' . $pola . '#i', fn ($m) => $periksa($m[0]) ?? '', $jawaban);
     }
 }

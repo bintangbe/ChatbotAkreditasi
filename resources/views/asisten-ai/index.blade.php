@@ -492,7 +492,15 @@
         return text.replace(/\n+(?:#{1,6}\s*)?\**\s*(?:Sumber|Referensi)\s*:?\s*\**\s*\n[\s\S]*$/i, '').trim();
     }
 
-    // Ubah bagian "Referensi" di jawaban chatbot (tautan Markdown ke Google Drive)
+    // Tautan dokumen: penampil di aplikasi (/asisten-ai/dokumen/{kunci}, butuh login), atau
+    // tautan Google Drive di riwayat lama. Kunci 16 dokumen resmi sama dengan ID Drive lama,
+    // jadi tautan lama pun dibuka di aplikasi, tidak diarahkan ke Google Drive.
+    const POLA_DOKUMEN = /(?:https?:\/\/drive\.google\.com\/file\/d\/|\/asisten-ai\/dokumen\/)([\w-]+)/i;
+    function urlDokumen(id, page) {
+        return '/asisten-ai/dokumen/' + encodeURIComponent(id) + '?page=' + (page || 1);
+    }
+
+    // Ubah bagian "Referensi" di jawaban chatbot (tautan Markdown ke dokumen)
     // menjadi kartu Referensi. Satu kartu per file, halaman digabung.
     function extractDriveRefs(text) {
         const m = text.match(/\n+(?:#{1,6}\s*)?\**\s*(?:Sumber|Referensi)\s*:?\s*\**\s*\n([\s\S]*)$/i);
@@ -502,7 +510,7 @@
         m[1].split('\n').forEach(function (raw) {
             const line = raw.trim();
             if (!line) return;
-            const url = line.match(/https?:\/\/drive\.google\.com\/file\/d\/([\w-]+)[^\s)\]>]*/i);
+            const url = line.match(/(?:https?:\/\/drive\.google\.com\/file\/d\/|(?:https?:\/\/[^\s\/)\]>]+)?\/asisten-ai\/dokumen\/)([\w-]+)[^\s)\]>]*/i);
             if (!url) return;
             // Label: isi [ ... ] pada tautan Markdown, atau teks sebelum URL
             const lm = line.match(/\[([^\]]+)\]\(/);
@@ -523,8 +531,8 @@
         sources.forEach(function (s) {
             s.pages = Array.from(new Set(s.pages)).sort(function (a, b) { return a - b; });
             s.page = s.pages.join(', ');
-            s.url = 'https://drive.google.com/file/d/' + s.fileId + '/view#page=' + s.pages[0];
-            s.fallback = 'https://drive.google.com/thumbnail?id=' + s.fileId + '&sz=w600';
+            s.url = urlDokumen(s.fileId, s.pages[0]);
+            s.fallback = '';   // tidak ada gambar dari luar: pratinjau dirender dari PDF di server
         });
         return { text: text.slice(0, m.index).trim(), sources: sources };
     }
@@ -536,7 +544,7 @@
         const byId = {};
         const out = [];
         sources.forEach(function (s) {
-            const idm = s.fileId ? [null, s.fileId] : String(s.url || '').match(/\/file\/d\/([\w-]+)/);
+            const idm = s.fileId ? [null, s.fileId] : String(s.url || '').match(POLA_DOKUMEN);
             if (!idm) { out.push(s); return; }
             const id = idm[1];
             let pages = s.pages ? s.pages.slice() : String(s.page).split(/\D+/).filter(Boolean).map(Number);
@@ -559,8 +567,8 @@
             s.pages = Array.from(new Set(s.pages.filter(function (n) { return n > 0; }))).sort(function (a, b) { return a - b; });
             if (!s.pages.length) s.pages = [1];
             s.page = s.pages.join(', ');
-            s.url = 'https://drive.google.com/file/d/' + s.fileId + '/view#page=' + s.pages[0];
-            s.fallback = 'https://drive.google.com/thumbnail?id=' + s.fileId + '&sz=w600';
+            s.url = urlDokumen(s.fileId, s.pages[0]);
+            s.fallback = '';
         });
         return out;
     }
@@ -571,11 +579,11 @@
         return DOMPurify.sanitize(html);
     }
 
-    // ===== LINK DRIVE DI DALAM JAWABAN -> PRATINJAU HALAMAN (BARU) =====
-    // Cari link Google Drive, ambil nomor halaman dari teks "hlm. 4, 7, 11"
+    // ===== LINK DOKUMEN DI DALAM JAWABAN -> PRATINJAU HALAMAN =====
+    // Cari link dokumen (penampil aplikasi atau Drive lama), ambil nomor halaman dari teks "hlm. 4, 7, 11"
     function enhanceDriveLinks(root) {
-        root.querySelectorAll('a[href*="drive.google.com/file/d/"]').forEach(function (a) {
-            const m = a.href.match(/\/file\/d\/([\w-]+)/);
+        root.querySelectorAll('a[href*="drive.google.com/file/d/"], a[href*="/asisten-ai/dokumen/"]').forEach(function (a) {
+            const m = a.href.match(POLA_DOKUMEN);
             if (!m) return;
             const holder = a.closest('li, p');
             const ctx = a.textContent + ' ' + (holder ? holder.textContent : '');
@@ -585,7 +593,8 @@
             a.dataset.fileId = m[1];
             a.dataset.page = String(pages[0]);
             a.dataset.pages = pages.join(', ');
-            a.dataset.fallback = 'https://drive.google.com/thumbnail?id=' + m[1] + '&sz=w600';
+            a.dataset.fallback = '';
+            a.href = urlDokumen(m[1], pages[0]);   // buka tab baru tetap di aplikasi, bukan di Google Drive
         });
     }
 
@@ -1021,7 +1030,7 @@
         list.className = 'flex flex-col gap-2';
 
         sources.forEach(function (s) {
-            const fid = s.fileId || ((String(s.url || '').match(/\/file\/d\/([\w-]+)/) || [])[1]);
+            const fid = s.fileId || ((String(s.url || '').match(POLA_DOKUMEN) || [])[1]);
             const pgs = (s.pages && s.pages.length ? s.pages : String(s.page).split(/\D+/).filter(Boolean).map(Number));
             const pages = pgs.length ? pgs : [1];
 
@@ -1235,7 +1244,7 @@
                     holder.classList.add('bg-gray-50');
                     holder.textContent = 'Tidak tersedia';
                     holder.appendChild(badge);
-                    // semua halaman gagal -> pakai thumbnail Drive (halaman 1)
+                    // semua halaman gagal -> pakai gambar cadangan bila ada
                     if (failed === pages.length) useFallback();
                 });
             });
@@ -1893,7 +1902,7 @@
         viewerResizeTimer = setTimeout(viewerRender, 200);
     });
 
-    // Klik chip halaman / nama dokumen / link Drive di dalam jawaban -> panel PDF
+    // Klik chip halaman / nama dokumen / link dokumen di dalam jawaban -> panel PDF
     messagesContainer.addEventListener('click', function (e) {
         const el = e.target.closest('[data-open-pdf], a.ref-link[data-file-id]');
         if (!el || !messagesContainer.contains(el)) return;

@@ -17,7 +17,7 @@ class ChatbotService
 {
     public const PESAN_GAGAL = 'Maaf, sistem sedang mengalami gangguan. Silakan coba beberapa saat lagi.';
 
-    public function __construct(private AgenAkreditasi $agen)
+    public function __construct(private AgenAkreditasi $agen, private DaftarDokumen $daftar)
     {
     }
 
@@ -149,7 +149,7 @@ class ChatbotService
     /**
      * Daftar rujukan unik yang dikutip di jawaban, untuk dicatat di chat_logs:
      *  - dokumen + halaman (contoh: "1_7_Standar_Pengelolaan_Pembelajaran hal. 9"),
-     *    termasuk dokumen yang belum terdaftar di config/dokumen.php
+     *    termasuk dokumen yang belum terdaftar (DaftarDokumen)
      *  - pasal/ayat (contoh: "Pasal 5 ayat (2)")
      *
      * @return list<string>
@@ -160,7 +160,7 @@ class ChatbotService
         $rujukan = [];
 
         // 1) Dokumen terdaftar (nama dicocokkan longgar, lihat cariRujukanTerdaftar)
-        $terdaftar = $this->cariRujukanTerdaftar($text);
+        $terdaftar = $this->cariRujukanTerdaftar($text, $this->daftar->semua());
         foreach ($terdaftar as $r) {
             $rujukan[] = $r['doc'] . ' hal. ' . $r['page'];
         }
@@ -195,15 +195,15 @@ class ChatbotService
     /**
      * Cari rujukan dokumen di teks jawaban, misalnya:
      *   1_7_Standar_Pengelolaan_Pembelajaran (tahun standar 2020, Halaman: 9)
-     * lalu ubah menjadi link Google Drive + gambar pratinjau.
-     * Link HANYA dibuat dari daftar di config/dokumen.php, bukan dari teks AI.
+     * lalu ubah menjadi tautan penampil dokumen di aplikasi + gambar pratinjau.
+     * Tautan HANYA dibuat dari DaftarDokumen, bukan dari teks AI.
      */
     public function extractSources(string $text): array
     {
-        $drive = config('dokumen.drive', []);
+        $daftar = $this->daftar->semua();
         $sources = [];
 
-        foreach ($this->cariRujukanTerdaftar($this->tanpaPenekanan($text)) as ['doc' => $doc, 'page' => $page]) {
+        foreach ($this->cariRujukanTerdaftar($this->tanpaPenekanan($text), $daftar) as ['doc' => $doc, 'page' => $page]) {
             if ($page < 1) {
                 continue;
             }
@@ -213,7 +213,7 @@ class ChatbotService
                 continue; // hindari referensi dobel
             }
 
-            $fileId = $drive[$doc];
+            $fileId = $daftar[$doc];
 
             // "1_7_Standar_Pengelolaan_Pembelajaran-" -> "Standar Pengelolaan Pembelajaran"
             $label = trim(str_replace('_', ' ', preg_replace('/^\d+(?:_\d+)*_/', '', $doc)), ' -');
@@ -222,12 +222,13 @@ class ChatbotService
                 'doc'      => $doc,
                 'label'    => $label,
                 'page'     => $page,
-                // Klik: buka dokumen di Google Drive pada halaman terkait
-                'url'      => "https://drive.google.com/file/d/{$fileId}/view#page={$page}",
+                'fileId'   => $fileId,
+                // Klik: buka penampil dokumen di aplikasi (butuh login) pada halaman terkait
+                'url'      => DaftarDokumen::urlLihat($fileId, $page),
                 // Hover: gambar halaman (hasil tools/render_previews.py)
                 'preview'  => asset("previews/{$doc}/p{$page}.jpg"),
-                // Cadangan kalau gambar halaman belum ada: thumbnail Drive (halaman 1)
-                'fallback' => "https://drive.google.com/thumbnail?id={$fileId}&sz=w600",
+                // Tidak ada cadangan dari luar: pratinjau dirender dari PDF di server
+                'fallback' => '',
             ];
         }
 
@@ -247,18 +248,18 @@ class ChatbotService
 
     /**
      * Cari kutipan "<nama dokumen> (… Halaman: N …)" untuk setiap dokumen di
-     * config/dokumen.php. Nama dicocokkan secara longgar: "_", spasi, dan "-"
+     * DaftarDokumen. Nama dicocokkan secara longgar: "_", spasi, dan "-"
      * dianggap setara, huruf besar/kecil diabaikan, dan "-" atau ")" di akhir
      * nama boleh ada atau tidak. Dengan begitu nama seperti
      * "5_2_Standar_Kemahasiswaan-" atau "… LAM Infokom (1)" tetap dikenali.
      *
      * @return list<array{doc: string, page: int, offset: int, panjang: int}> urut sesuai posisi di teks
      */
-    private function cariRujukanTerdaftar(string $text): array
+    private function cariRujukanTerdaftar(string $text, array $daftar): array
     {
         $hasil = [];
 
-        foreach (array_keys(config('dokumen.drive', [])) as $doc) {
+        foreach (array_keys($daftar) as $doc) {
             $bagian = preg_split('/[^A-Za-z0-9]+/', $doc, -1, PREG_SPLIT_NO_EMPTY);
             if (!$bagian) {
                 continue;

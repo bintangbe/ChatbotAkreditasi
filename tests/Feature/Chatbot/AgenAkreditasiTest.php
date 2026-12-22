@@ -70,9 +70,9 @@ class AgenAkreditasiTest extends TestCase
                     'judul_dokumen'   => '1.6 Standar Sarpras Pembelajaran',
                     'nama_dokumen'    => '1_6_Standar_Sarpras_Pembelajaran.pdf',
                     'tahun_standar'   => '2020',
-                    'file_url'        => 'https://drive.google.com/file/d/' . self::ID_SARPRAS . '/view',
+                    'file_url'        => '/asisten-ai/dokumen/' . self::ID_SARPRAS,
                     'loc.pageNumber'  => 3,
-                    'id_drive'        => self::ID_SARPRAS, // bukan metadata untuk model
+                    'kunci_dokumen'   => self::ID_SARPRAS, // bukan metadata untuk model
                 ],
             ]]]),
         ]);
@@ -122,7 +122,7 @@ class AgenAkreditasiTest extends TestCase
         $isi = json_decode($pesanTool['content'], true);
         $this->assertSame('1.6 Standar Sarpras Pembelajaran', $isi['hasil'][0]['metadata']['judul_dokumen']);
         $this->assertSame(3, $isi['hasil'][0]['metadata']['loc.pageNumber']);
-        $this->assertArrayNotHasKey('id_drive', $isi['hasil'][0]['metadata']);
+        $this->assertArrayNotHasKey('kunci_dokumen', $isi['hasil'][0]['metadata']);
 
         // System message dari file prompt
         $this->assertSame('system', $kedua['body']['messages'][0]['role']);
@@ -324,29 +324,53 @@ class AgenAkreditasiTest extends TestCase
         $this->assertSame('Q17#', $pesan[29]['content']);
     }
 
-    public function test_tautan_drive_asing_dibuang_dari_jawaban(): void
+    public function test_tautan_dokumen_asing_dibuang_dari_jawaban(): void
     {
         $asing = '1AsingAsingAsingAsingAsing123';
         $this->antrean['gemini-utama'] = [$this->jawaban(
             "Isi jawaban.\n\nReferensi:\n"
-            . '1. [1.6 Standar Sarpras Pembelajaran (2020, Halaman 3)](https://drive.google.com/file/d/' . self::ID_SARPRAS . "/view)\n"
-            . '2. [Dokumen karangan (Halaman 9)](https://drive.google.com/file/d/' . $asing . "/view)\n"
-            . '3. Lihat juga https://drive.google.com/file/d/' . $asing . '/view'
+            . '1. [1.6 Standar Sarpras Pembelajaran (2020, Halaman 3)](/asisten-ai/dokumen/' . self::ID_SARPRAS . ")\n"
+            . '2. [Dokumen karangan (Halaman 9)](/asisten-ai/dokumen/' . $asing . ")\n"
+            . '3. Lihat juga http://localhost/asisten-ai/dokumen/' . $asing . "\n"
+            . '4. [Karangan Drive](https://drive.google.com/file/d/' . $asing . '/view)'
         )];
 
         $h = $this->tanya();
 
-        $this->assertStringContainsString('(https://drive.google.com/file/d/' . self::ID_SARPRAS . '/view)', $h['reply']);
+        $this->assertStringContainsString('(/asisten-ai/dokumen/' . self::ID_SARPRAS . ')', $h['reply']);
         $this->assertStringContainsString('2. Dokumen karangan (Halaman 9)', $h['reply']);
+        $this->assertStringContainsString('4. Karangan Drive', $h['reply']);
         $this->assertStringNotContainsString($asing, $h['reply']);
+    }
+
+    public function test_tautan_drive_lama_diganti_ke_penampil_aplikasi(): void
+    {
+        $agen = app(AgenAkreditasi::class);
+        $teks = '[1.6 Sarpras, hlm. 3](https://drive.google.com/file/d/' . self::ID_SARPRAS . '/view#page=3) dan https://drive.google.com/file/d/' . self::ID_SARPRAS . '/view';
+
+        $this->assertSame(
+            '[1.6 Sarpras, hlm. 3](/asisten-ai/dokumen/' . self::ID_SARPRAS . '?page=3) dan /asisten-ai/dokumen/' . self::ID_SARPRAS,
+            $agen->periksaTautan($teks)
+        );
+    }
+
+    public function test_host_karangan_di_tautan_dokumen_diganti_ke_aplikasi(): void
+    {
+        // Terjadi nyata (chat_logs #230): model menambah host di depan alamat relatif
+        $teks = '[1.5 Standar Dosen Tendik, hlm. 10](https://storage.googleapis.com/asisten-ai/dokumen/' . self::ID_SARPRAS . ')';
+
+        $this->assertSame(
+            '[1.5 Standar Dosen Tendik, hlm. 10](/asisten-ai/dokumen/' . self::ID_SARPRAS . ')',
+            app(AgenAkreditasi::class)->periksaTautan($teks)
+        );
     }
 
     public function test_tautan_dari_hasil_pencarian_diizinkan(): void
     {
-        config(['dokumen.drive' => []]);
+        config(['dokumen.resmi' => []]);
 
         $agen = app(AgenAkreditasi::class);
-        $teks = '[Dok](https://drive.google.com/file/d/IDHASIL123/view#page=2)';
+        $teks = '[Dok](/asisten-ai/dokumen/IDHASIL123?page=2)';
 
         $this->assertSame($teks, $agen->periksaTautan($teks, ['IDHASIL123']));
         $this->assertSame('Dok', $agen->periksaTautan($teks, []));
