@@ -7,7 +7,7 @@ use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 
-/** Log Chatbot: riwayat tanya-jawab Asisten AI beserta status, durasi, dan rujukan. */
+/** Log Chatbot: riwayat tanya-jawab Asisten AI beserta status, durasi, rujukan, model, dan token. */
 class ChatLogController extends Controller
 {
     public function index(Request $request)
@@ -15,7 +15,7 @@ class ChatLogController extends Controller
         $filter = $request->validate([
             'user_id' => ['nullable', 'integer'],
             'status'  => ['nullable', 'in:success,error,timeout'],
-            'sumber'  => ['nullable', 'in:chat,uji_akurasi,uji_reliabilitas'],
+            'sumber'  => ['nullable', 'in:chat,uji_akurasi,uji_reliabilitas,uji_manual'],
             'q'       => ['nullable', 'string', 'max:200'],
             'dari'    => ['nullable', 'date'],
             'sampai'  => ['nullable', 'date'],

@@ -7,8 +7,9 @@
     use Illuminate\Support\Carbon;
 
     $belum      = $basis['belum_terdaftar'];
-    $koneksiOk  = $koneksi['n8n']['ok'] && $koneksi['drive']['ok'];
-    $jumlahOk   = (int) $koneksi['n8n']['ok'] + (int) $koneksi['drive']['ok'];
+    $layanan    = \App\Services\StatusSistem::LAYANAN;
+    $jumlahOk   = collect(array_keys($layanan))->filter(fn ($k) => $koneksi[$k]['ok'] ?? false)->count();
+    $koneksiOk  = $jumlahOk === count($layanan);
     $angka      = fn ($v, $d = 1) => $v === null ? '–' : number_format($v, $d, ',', '.');
     $dariTanggal = now()->subDays(7)->toDateString();
 @endphp
@@ -38,20 +39,21 @@
                 'href'  => route('dokumen.index'),
             ])
 
-            {{-- Kesehatan koneksi: dua baris status, bukan satu angka --}}
+            {{-- Kesehatan koneksi: satu baris status per layanan, bukan satu angka --}}
             <div class="bg-white border {{ $koneksiOk ? 'border-brand-100' : 'border-brand-300' }} rounded-2xl px-4 py-4 sm:px-5 sm:py-5">
                 <div class="flex items-start justify-between gap-2">
                     <p class="text-[13px] sm:text-sm text-gray-500">Kesehatan koneksi</p>
                     <a href="{{ route('dashboard', ['cek_ulang' => 1]) }}" class="text-[13px] text-brand-700 hover:underline shrink-0">Cek ulang</a>
                 </div>
-                <p class="mt-1 text-[22px] sm:text-[28px] font-bold leading-tight {{ $koneksiOk ? 'text-brand-700' : 'text-brand-600' }}">{{ $jumlahOk }}/2 terhubung</p>
+                <p class="mt-1 text-[22px] sm:text-[28px] font-bold leading-tight {{ $koneksiOk ? 'text-brand-700' : 'text-brand-600' }}">{{ $jumlahOk }}/{{ count($layanan) }} terhubung</p>
                 <ul class="mt-2 space-y-1.5 text-[13px]">
-                    @foreach (['n8n' => 'n8n', 'drive' => 'Google Drive'] as $k => $nama)
+                    @foreach ($layanan as $k => $nama)
+                        @php $c = $koneksi[$k] ?? ['ok' => false, 'pesan' => 'Belum dicek, klik Cek ulang']; @endphp
                         <li class="flex items-start gap-2">
-                            <span class="mt-1.5 h-2 w-2 shrink-0 rounded-full {{ $koneksi[$k]['ok'] ? 'bg-emerald-500' : 'bg-brand-600' }}" aria-hidden="true"></span>
+                            <span class="mt-1.5 h-2 w-2 shrink-0 rounded-full {{ $c['ok'] ? 'bg-emerald-500' : 'bg-brand-600' }}" aria-hidden="true"></span>
                             <span class="min-w-0 break-words">
                                 <span class="font-medium">{{ $nama }}:</span>
-                                <span class="{{ $koneksi[$k]['ok'] ? 'text-gray-500' : 'text-brand-700' }}">{{ $koneksi[$k]['pesan'] }}</span>
+                                <span class="{{ $c['ok'] ? 'text-gray-500' : 'text-brand-700' }}">{{ $c['pesan'] }}</span>
                             </span>
                         </li>
                     @endforeach

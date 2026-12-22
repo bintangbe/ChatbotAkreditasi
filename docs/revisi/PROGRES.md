@@ -10,8 +10,8 @@ Acuan tugas: `docs/revisi/PROMPT_REVISI_TANPA_N8N_v2.md`. Kalau sesi terputus, b
 | 1. Cek semua layanan | Selesai |
 | 2. Tanya-jawab di Laravel | Selesai |
 | 3. Pemuatan dokumen | Selesai |
-| 4. Halaman Dokumen | Selesai, menunggu percobaan pengguna di BERHENTI 3 |
-| 5. Status Sistem dan Log Chatbot | Belum |
+| 4. Halaman Dokumen | Selesai |
+| 5. Status Sistem dan Log Chatbot | Selesai |
 | 6. Perbandingan model | Belum |
 | 7. Lepas n8n | Belum |
 | 8. Uji dan bahan buku | Belum |
@@ -187,5 +187,25 @@ Hasil nyata:
 `PemuatDokumenTest` (metadata 16 dokumen sesuai tabel acuan, pemecahan teks, simpan-lalu-hapus, muat ulang, PerBAN 39 versi lama), `HalamanDokumenTest`, `SinkronMd5Test`.
 `php artisan test`: **83 lulus, 1 gagal** (`ExampleTest`, patokan).
 
+Keputusan BERHENTI 3: pengguna menyatakan sudah mencoba; "Laporan Evaluasi Diri 2026.pdf" dibiarkan tidak dimuat.
+**Catatan:** saat Tahap 5 dimulai (11.4x), `chat_logs` tidak berisi pertanyaan baru sejak #224 (11.10) dan `.env` belum memuat
+`CHATBOT_MESIN`, sehingga mesin aktif masih `n8n`. Percobaan 5 pertanyaan versi Laravel belum terlihat di database.
+Wajib dipastikan ulang sebelum BERHENTI 4.
+
+---
+
+## Tahap 5 (22 Desember 2026)
+
+- `StatusSistem::kesehatanKoneksi()`: cek `n8n` diganti `gemini` (GET info model utama dan cadangan), `openrouter` (GET `/api/v1/key`,
+  termasuk `free_model_daily_requests`), `pinecone` (`describe_index_stats`, gagal bila namespace kosong), `drive` (tetap). Tidak ada yang menghasilkan token.
+  `StatusSistem::LAYANAN` dipakai kartu "Kesehatan koneksi" (sekarang x/4). Cache lama berisi kunci `n8n` ditangani (tampil "Belum dicek").
+- `KlienPinecone::statistik(?int $batasDetik)` untuk timeout 5 detik di Status Sistem.
+- Log Chatbot: penyedia dan model, token masuk/keluar, tanda "memakai cadangan" (`ChatLog::memakaiCadangan()`: sukses dan `percobaan` tidak kosong),
+  rincian panggilan/pencarian, model yang gagal, potongan yang diambil (dokumen, halaman, skor). Filter sumber menerima `uji_manual`.
+- Cek nyata: Gemini OK (kedua model tersedia), OpenRouter OK (44/50 kuota gratis tersisa), Pinecone OK (255 vektor di `laravel-v1`), Drive OK.
+- Tes: `StatusSistemTest`. `php artisan test`: **86 lulus, 1 gagal** (`ExampleTest`, patokan).
+
+Masalah lain yang dicatat: tes menulis peringatan ke `storage/logs/laravel.log` (channel log tidak diatur khusus untuk testing). Tidak berbahaya.
+
 ## Langkah berikutnya
-BERHENTI 3: pengguna mengubah `CHATBOT_MESIN=laravel` dan mencoba 5 pertanyaan.
+Tahap 6: perbandingan model di halaman Pengujian.

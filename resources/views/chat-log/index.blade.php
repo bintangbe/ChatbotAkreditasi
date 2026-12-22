@@ -6,7 +6,9 @@
 @php
     $kelas = 'w-full border border-gray-300 rounded-xl px-3 py-2.5 text-[15px] bg-white focus:outline-none focus:border-brand-600 focus:ring-4 focus:ring-brand-100';
     $labelStatus = ['success' => 'Sukses', 'error' => 'Error', 'timeout' => 'Timeout'];
-    $labelSumber = ['chat' => 'Chat pengguna', 'uji_akurasi' => 'Uji akurasi', 'uji_reliabilitas' => 'Uji reliabilitas'];
+    $labelSumber = ['chat' => 'Chat pengguna', 'uji_akurasi' => 'Uji akurasi', 'uji_reliabilitas' => 'Uji reliabilitas', 'uji_manual' => 'Uji manual (terminal)'];
+    $labelPenyedia = ['gemini' => 'Gemini', 'openrouter' => 'OpenRouter'];
+    $angka = fn ($v) => $v === null ? '–' : number_format($v, 0, ',', '.');
     $warnaStatus = [
         'success' => 'bg-emerald-50 text-emerald-800 border-emerald-200',
         'error'   => 'bg-brand-50 text-brand-800 border-brand-200',
@@ -111,6 +113,15 @@
                             @if ($l->sumber !== 'chat')
                                 <span class="text-xs font-medium border rounded-full px-2.5 py-0.5 bg-violet-50 text-violet-800 border-violet-200">{{ $labelSumber[$l->sumber] ?? $l->sumber }}</span>
                             @endif
+                            @if ($l->model)
+                                <span class="text-xs text-gray-600" title="Penyedia / model yang menjawab">{{ $labelPenyedia[$l->penyedia] ?? $l->penyedia }} · {{ $l->model }}</span>
+                            @endif
+                            @if ($l->memakaiCadangan())
+                                <span class="text-xs font-medium border rounded-full px-2.5 py-0.5 bg-amber-50 text-amber-900 border-amber-200" title="Model sebelumnya gagal, dijawab oleh model cadangan">memakai cadangan</span>
+                            @endif
+                            @if ($l->token_masuk !== null || $l->token_keluar !== null)
+                                <span class="text-xs text-gray-400 tabular-nums" title="Token masuk / keluar, semua panggilan">{{ $angka($l->token_masuk) }} / {{ $angka($l->token_keluar) }} token</span>
+                            @endif
                             @if ($l->versi_prompt)
                                 <span class="text-xs text-gray-400">prompt {{ $l->versi_prompt }}</span>
                             @endif
@@ -144,6 +155,41 @@
                                         <ul class="flex flex-wrap gap-1.5">
                                             @foreach ($l->rujukan_terdeteksi as $r)
                                                 <li class="text-xs border border-sky-200 bg-sky-50 text-sky-800 rounded-full px-2.5 py-0.5">{{ $r }}</li>
+                                            @endforeach
+                                        </ul>
+                                    </div>
+                                @endif
+
+                                @if ($l->jumlah_panggilan !== null)
+                                    <div>
+                                        <p class="font-medium text-gray-600 mb-1">Rincian proses</p>
+                                        <p class="text-gray-700">{{ $l->jumlah_panggilan }} panggilan LLM · {{ $l->jumlah_pencarian ?? '–' }} pencarian dokumen · token masuk {{ $angka($l->token_masuk) }}, keluar {{ $angka($l->token_keluar) }}</p>
+                                    </div>
+                                @endif
+
+                                @if ($l->percobaan)
+                                    <div>
+                                        <p class="font-medium text-gray-600 mb-1">Model yang gagal lebih dulu</p>
+                                        <ul class="space-y-1 text-xs">
+                                            @foreach ($l->percobaan as $p)
+                                                <li class="bg-amber-50 border border-amber-100 rounded-lg px-2.5 py-1.5 break-words">
+                                                    <span class="font-medium">{{ $p['model'] ?? '-' }}</span>
+                                                    · {{ $p['jenis'] ?? '-' }}{{ !empty($p['status']) ? ' HTTP ' . $p['status'] : '' }}
+                                                    · {{ $p['detik'] ?? '–' }} dtk · {{ $p['pesan'] ?? '' }}
+                                                </li>
+                                            @endforeach
+                                        </ul>
+                                    </div>
+                                @endif
+
+                                @if ($l->potongan_diambil)
+                                    <div>
+                                        <p class="font-medium text-gray-600 mb-1">Potongan dokumen yang diambil ({{ count($l->potongan_diambil) }})</p>
+                                        <ul class="flex flex-wrap gap-1.5">
+                                            @foreach ($l->potongan_diambil as $p)
+                                                <li class="text-xs border border-gray-200 bg-gray-50 text-gray-700 rounded-full px-2.5 py-0.5" title="{{ $p['id'] ?? '' }}">
+                                                    {{ preg_replace('/\.pdf$/i', '', (string) ($p['dokumen'] ?? $p['id'] ?? '')) }} h{{ $p['halaman'] ?? '?' }} · {{ number_format((float) ($p['skor'] ?? 0), 3, ',', '') }}
+                                                </li>
                                             @endforeach
                                         </ul>
                                     </div>

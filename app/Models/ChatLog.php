@@ -57,6 +57,12 @@ class ChatLog extends Model
         ];
     }
 
+    /** Dijawab model cadangan: ada model lain yang gagal lebih dulu (failover). */
+    public function memakaiCadangan(): bool
+    {
+        return $this->status === self::STATUS_SUCCESS && !empty($this->percobaan);
+    }
+
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class)->withTrashed();
