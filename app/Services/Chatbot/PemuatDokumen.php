@@ -19,8 +19,8 @@ use Throwable;
  */
 class PemuatDokumen
 {
-    public const MAKS_KARAKTER   = 3000; // chunkSize di n8n
-    public const TUMPANG_TINDIH  = 200;  // chunkOverlap di n8n
+    public const MAKS_KARAKTER   = 3000; // chunkSize iterasi 1
+    public const TUMPANG_TINDIH  = 200;  // chunkOverlap iterasi 1
     public const MIN_KARAKTER    = 30;   // halaman lebih pendek dari ini dilewati
 
     // PDF PerBAN-PT 39 yang benar memuat label ini di setiap elemen penilaian (lihat deskripsi tool)

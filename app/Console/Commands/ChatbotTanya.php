@@ -18,12 +18,10 @@ class ChatbotTanya extends Command
         {pertanyaan : Pertanyaan untuk chatbot}
         {--model= : Satu model tertentu, tanpa failover (mis. gemini-3.1-flash-lite)}';
 
-    protected $description = 'Tanya chatbot versi Laravel dari terminal (dicatat sebagai uji_manual)';
+    protected $description = 'Tanya chatbot dari terminal (dicatat sebagai uji_manual)';
 
     public function handle(ChatbotService $chatbot): int
     {
-        config(['chatbot.mesin' => 'laravel']);
-
         $model = trim((string) $this->option('model')) ?: null;
         $this->line('Mengirim pertanyaan' . ($model ? " ke {$model} (tanpa failover)" : ' (urutan failover dari .env)') . '...');
 

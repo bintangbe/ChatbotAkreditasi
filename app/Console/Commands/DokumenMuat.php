@@ -92,7 +92,7 @@ class DokumenMuat extends Command
         }
 
         if ($this->option('semua')) {
-            // Hanya dokumen resmi: basis pengetahuan versi n8n juga hanya berisi dokumen ini
+            // Hanya dokumen resmi: basis pengetahuan iterasi 1 juga hanya berisi dokumen ini
             $resmi = array_values(config('dokumen.drive', []));
             $dokumen = Document::whereIn('google_drive_id', $resmi)->orderBy('file_name')->get();
 

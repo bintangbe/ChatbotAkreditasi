@@ -24,7 +24,7 @@ class PencarianDokumen
     {
     }
 
-    /** Definisi tool format OpenAI. Deskripsi diambil dari toolDescription node n8n. */
+    /** Definisi tool format OpenAI. Deskripsi diambil dari toolDescription workflow iterasi 1. */
     public function definisiTool(): array
     {
         return [

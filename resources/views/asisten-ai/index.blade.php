@@ -433,7 +433,7 @@
         try { localStorage.setItem(STORE_KEY, JSON.stringify(chats)); } catch (e) { console.warn(e); }
     }
     let chats = loadChats();
-    let currentId = newId();   // sekaligus dipakai sebagai sessionId ke n8n
+    let currentId = newId();   // sekaligus dipakai sebagai sessionId (memori percakapan)
     let searchQuery = '';
     let busy = false;   // true selama menunggu jawaban (mencegah edit/coba lagi ganda)
 
@@ -492,7 +492,7 @@
         return text.replace(/\n+(?:#{1,6}\s*)?\**\s*(?:Sumber|Referensi)\s*:?\s*\**\s*\n[\s\S]*$/i, '').trim();
     }
 
-    // Ubah bagian "Referensi" di jawaban n8n (tautan Markdown ke Google Drive)
+    // Ubah bagian "Referensi" di jawaban chatbot (tautan Markdown ke Google Drive)
     // menjadi kartu Referensi. Satu kartu per file, halaman digabung.
     function extractDriveRefs(text) {
         const m = text.match(/\n+(?:#{1,6}\s*)?\**\s*(?:Sumber|Referensi)\s*:?\s*\**\s*\n([\s\S]*)$/i);
@@ -508,7 +508,7 @@
             const lm = line.match(/\[([^\]]+)\]\(/);
             let label = lm ? lm[1] : line.slice(0, url.index);
             label = label.replace(/^\s*(?:\d+[.)]|[-*+])\s*/, '')   // nomor "1." atau bullet
-                         .replace(/(^|[\s(\[])=+/g, '$1')            // buang "=" sisa metadata n8n
+                         .replace(/(^|[\s(\[])=+/g, '$1')            // buang "=" sisa metadata
                          .replace(/[\[\]*_`]/g, ' ').replace(/\s+/g, ' ').trim();
             const pm = label.match(/(?:hlm|halaman|hal)\.?\s*:?\s*(\d+(?:\s*(?:,|&|dan|-)\s*\d+)*)/i);
             const pages = pm ? pm[1].split(/\D+/).filter(Boolean).map(Number) : [1];
@@ -937,7 +937,7 @@
     }
 
     function appendAiMessage(text, sources, idx) {
-        // Utamakan daftar Referensi dari jawaban n8n (tautannya dari metadata file_url).
+        // Utamakan daftar Referensi dari jawaban chatbot (tautannya dari metadata file_url).
         // Daftar "sources" dari backend hanya cadangan jika jawaban tidak memuat Referensi.
         const parsed = extractDriveRefs(text);
         if (parsed) {

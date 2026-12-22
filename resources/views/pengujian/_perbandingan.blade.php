@@ -81,7 +81,7 @@
             <p>"+Nk" = percobaan yang terkena batas kuota lalu dikirim ulang; tetap tercatat di Log Chatbot, tidak dihitung sebagai hasil.</p>
             <p>Biaya adalah perkiraan bila memakai paket berbayar, dihitung dari token yang tercatat dan harga per 1 juta token di config/chatbot.php
                (harus dicek ulang di halaman harga resmi). Sistem ini memakai paket gratis. Model ":free" = US$ 0. "–" = data token atau harga tidak ada.</p>
-            <p>Run n8n (iterasi 1) tidak mencatat model dan token, jadi kolom tersebut kosong.</p>
+            <p>Run iterasi 1 (workflow lama, sebelum revisi) tidak mencatat model dan token, jadi kolom tersebut kosong.</p>
         </div>
     @endif
 </section>

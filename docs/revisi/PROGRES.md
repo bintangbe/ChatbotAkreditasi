@@ -13,7 +13,7 @@ Acuan tugas: `docs/revisi/PROMPT_REVISI_TANPA_N8N_v2.md`. Kalau sesi terputus, b
 | 4. Halaman Dokumen | Selesai |
 | 5. Status Sistem dan Log Chatbot | Selesai |
 | 6. Perbandingan model | Selesai |
-| 7. Lepas n8n | Belum |
+| 7. Lepas n8n | Selesai |
 | 8. Uji dan bahan buku | Belum |
 
 ---
@@ -66,7 +66,7 @@ Acuan tugas: `docs/revisi/PROMPT_REVISI_TANPA_N8N_v2.md`. Kalau sesi terputus, b
 | `app/Console/Commands/DokumenMuat.php` (`dokumen:muat`) | 3 |
 | Tes di `tests/Feature/Chatbot/` dan `tests/Unit/Chatbot/` | 1 s.d. 6 |
 | `docs/RINGKASAN_REVISI.md` | 8 |
-| `docs/arsip-n8n/` (pindahan JSON) | 7 |
+| `docs/arsip-n8n/` (pindahan JSON) | 7 (selesai) |
 
 ### File yang diubah
 | File | Perubahan | Tahap |
@@ -227,5 +227,26 @@ Masalah lain yang dicatat: tes menulis peringatan ke `storage/logs/laravel.log` 
 - Tes: `PengujianModelTest` (11 tes). `php artisan test`: **97 lulus, 1 gagal** (`ExampleTest`, patokan).
 - Belum dicoba di browser oleh pengguna. Belum ada run nyata per model (belum diuji).
 
+---
+
+## Tahap 7 (22 Desember 2026)
+
+Keputusan BERHENTI 4: pengguna menyetujui chat versi Laravel setelah mencobanya dengan `CHATBOT_MESIN=laravel`.
+Dicek di database: chat_logs #226 dan #227 (sumber chat, sukses, Gemini `gemini-3.5-flash-lite`, 2 panggilan, 1 pencarian, tanpa cadangan).
+
+- Dihapus: saklar `CHATBOT_MESIN` (`config/chatbot.php`), jalur webhook `tanyaN8n()` di `ChatbotService`, `services.n8n`,
+  `N8N_*` di `.env.example`, `ChatController::queryPinecone()` (contoh lama, tidak punya route).
+- `sessionIdN8n()` diganti `sessionIdPercakapan()`. `ChatbotService::tanya()` bentuk nilai kembalinya tetap; `detectRujukan()` dan `extractSources()` tetap.
+- `test_runs.mesin` tetap ada: run baru selalu `laravel`; run lama (mesin kosong) diberi label "iterasi 1" dan penyedia "workflow lama"
+  (`TestRun::iterasiSatu()`).
+- Tulisan "n8n" di komentar dan tampilan diganti "iterasi 1" / "workflow lama".
+- JSON workflow dipindah ke `docs/arsip-n8n/ChatbotAsisten (8).json` (git mv). `PromptTest` dan `tools/ambil_prompt.php` menunjuk ke lokasi baru.
+- `grep -ri n8n app config resources routes`: **kosong**. Sisa di luar folder itu: komentar migrasi (migrasi lama tidak boleh diubah),
+  `tools/ambil_prompt.php` (skrip pengambil prompt dari arsip), tes, dan `docs/`.
+- Tes: tes jalur webhook diganti tes bentuk hasil `tanya()`; tes label run iterasi 1. `php artisan test`: **98 lulus, 1 gagal** (`ExampleTest`, patokan).
+
+Yang harus dilakukan pengguna: nonaktifkan (bukan hapus) workflow di n8n; hapus baris `N8N_*` dan `CHATBOT_MESIN` dari `.env`
+(baris tersebut tidak dibaca lagi).
+
 ## Langkah berikutnya
-Tahap 7 (lepas n8n), dimulai dengan BERHENTI 4.
+Tahap 8: uji dan bahan buku (`docs/RINGKASAN_REVISI.md`), lalu BERHENTI 5.

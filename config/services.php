@@ -42,11 +42,4 @@ return [
         'folder_id'     => env('GOOGLE_DRIVE_FOLDER_ID'),
     ],
 
-    'n8n' => [
-        'webhook_url'    => env('N8N_WEBHOOK_URL', 'http://localhost:5678/webhook/akreditasi-chat'),
-        // Dicatat di chat_logs.versi_prompt; naikkan setiap kali prompt di n8n diubah
-        'prompt_version' => env('N8N_PROMPT_VERSION', 'v1.0'),
-        // Opsional. Kosong = {host webhook}/healthz (dipakai Status Sistem, tidak memanggil LLM)
-        'health_url'     => env('N8N_HEALTH_URL'),
-    ],
 ];
