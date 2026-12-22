@@ -44,6 +44,11 @@ class LoginController extends Controller
         RateLimiter::clear($key);
         $request->session()->regenerate();
 
+        // Popup "Update Informasi Keterbaruan Referensi" sekali setelah login.
+        // Pakai put (bukan flash) karena login melewati 2 redirect (dashboard -> asisten-ai);
+        // penanda diambil (pull) oleh layouts/partials/notifikasi.blade.php.
+        $request->session()->put('popup_notif_referensi', true);
+
         return redirect()->intended(route('dashboard'));
     }
 

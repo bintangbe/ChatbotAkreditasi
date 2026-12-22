@@ -14,7 +14,7 @@ class AkunContohSeeder extends Seeder
 {
     private const AKUN = [
         ['admin',      'Administrator',          'administrator'],
-        ['kaprodi',    'Kepala Program Studi',   'kaprodi'],
+        ['kaprodi',    'Ketua Program Studi',    'kaprodi'],
         ['akreditasi', 'Anggota Tim Akreditasi', 'tim_akreditasi'],
         ['gkm',        'Anggota Tim GKM',        'tim_gkm'],
     ];
