@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\DB;
 /**
  * Menyelaraskan tabel `documents` dengan isi folder Google Drive:
  *  - file baru di Drive            -> dibuat di database (uploaded_by = null)
- *  - file yang namanya/ukurannya berubah -> diperbarui
+ *  - file yang namanya/ukurannya/isinya (md5) berubah -> diperbarui
  *  - baris yang filenya sudah tidak ada di Drive -> dihapus dari database
  */
 class DocumentSyncService
@@ -44,6 +44,7 @@ class DocumentSyncService
                         'file_size'         => $f['size'],
                         'google_drive_id'   => $id,
                         'google_drive_link' => $f['webViewLink'],
+                        'drive_md5'         => $f['md5Checksum'] ?? null,
                         'uploaded_by'       => null,
                     ]);
 
@@ -68,6 +69,16 @@ class DocumentSyncService
                 $doc->mime_type         = $f['mimeType'];
                 $doc->file_size         = $f['size'];
                 $doc->google_drive_link = $f['webViewLink'];
+
+                // Isi file diganti langsung di Drive: cache pratinjau usang, dan
+                // status basis pengetahuan menjadi "Perlu dimuat ulang"
+                $md5 = $f['md5Checksum'] ?? null;
+                if ($md5 !== null && $doc->drive_md5 !== $md5) {
+                    if ($doc->drive_md5 !== null) {
+                        $doc->hapusCachePratinjau();
+                    }
+                    $doc->drive_md5 = $md5;
+                }
 
                 if ($doc->isDirty()) {
                     $doc->save();

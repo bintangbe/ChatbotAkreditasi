@@ -137,7 +137,7 @@ class GoogleDriveService
      * Melempar exception bila folder tidak bisa diakses, sehingga pemanggil
      * tidak pernah mengira folder "kosong" padahal sebenarnya gagal dibaca.
      *
-     * @return list<array{id: string, name: string, mimeType: string, size: int, webViewLink: string, createdTime: ?string}>
+     * @return list<array{id: string, name: string, mimeType: string, size: int, webViewLink: string, createdTime: ?string, md5Checksum: ?string}>
      */
     public function listFolderFiles(): array
     {
@@ -171,7 +171,7 @@ class GoogleDriveService
         do {
             $params = [
                 'q'                         => "'{$folderId}' in parents and trashed = false and mimeType != 'application/vnd.google-apps.folder'",
-                'fields'                    => 'nextPageToken, files(id, name, mimeType, size, webViewLink, createdTime)',
+                'fields'                    => 'nextPageToken, files(id, name, mimeType, size, webViewLink, createdTime, md5Checksum)',
                 'pageSize'                  => 200,
                 'orderBy'                   => 'createdTime desc',
                 'supportsAllDrives'         => true,
@@ -198,12 +198,12 @@ class GoogleDriveService
      * Ubah nama file di Drive dan, bila $file diberikan, ganti isinya juga.
      * ID file dan webViewLink tidak berubah.
      *
-     * @return array{id: string, name: string, mimeType: string, size: int, webViewLink: string, createdTime: ?string}
+     * @return array{id: string, name: string, mimeType: string, size: int, webViewLink: string, createdTime: ?string, md5Checksum: ?string}
      */
     public function update(string $fileId, string $name, ?UploadedFile $file = null): array
     {
         $params = [
-            'fields'            => 'id,name,mimeType,size,webViewLink,createdTime',
+            'fields'            => 'id,name,mimeType,size,webViewLink,createdTime,md5Checksum',
             'supportsAllDrives' => true,
         ];
 
@@ -223,6 +223,58 @@ class GoogleDriveService
         $result = $this->drive()->files->update($fileId, new DriveFile(['name' => $name]), $params);
 
         return $this->normalize($result);
+    }
+
+    /**
+     * Unduh isi file langsung dari Drive API (bukan dari cache pratinjau storage/app/dokumen),
+     * supaya yang dimuat ke basis pengetahuan selalu versi terbaru di Drive.
+     *
+     * @return array{isi: string, nama: string, md5: ?string}
+     */
+    public function unduh(string $fileId, int $timeout = 120): array
+    {
+        $url = 'https://www.googleapis.com/drive/v3/files/' . rawurlencode($fileId);
+
+        $meta = $this->permintaanDrive($timeout)->get($url, [
+            'fields'            => 'id,name,mimeType,md5Checksum,trashed',
+            'supportsAllDrives' => 'true',
+        ]);
+        $this->periksaRespons($meta, $fileId);
+
+        $isi = $this->permintaanDrive($timeout)->get($url, [
+            'alt'               => 'media',
+            'supportsAllDrives' => 'true',
+        ]);
+        $this->periksaRespons($isi, $fileId);
+
+        return [
+            'isi'  => $isi->body(),
+            'nama' => (string) $meta->json('name'),
+            'md5'  => $meta->json('md5Checksum'),
+        ];
+    }
+
+    private function permintaanDrive(int $timeout): \Illuminate\Http\Client\PendingRequest
+    {
+        $token = $this->client()->getAccessToken()['access_token'] ?? null;
+
+        return Http::withToken((string) $token)->connectTimeout(10)->timeout($timeout);
+    }
+
+    private function periksaRespons(\Illuminate\Http\Client\Response $res, string $fileId): void
+    {
+        if ($res->status() === 401) {
+            Cache::forget(self::TOKEN_CACHE_KEY);
+            throw new RuntimeException('Token Google Drive ditolak (401). Periksa GOOGLE_DRIVE_REFRESH_TOKEN.');
+        }
+
+        if ($res->status() === 404) {
+            throw new RuntimeException("File Drive {$fileId} tidak ditemukan atau tidak bisa diakses.");
+        }
+
+        if ($res->failed()) {
+            throw new RuntimeException('Google Drive membalas HTTP ' . $res->status() . " untuk file {$fileId}.");
+        }
     }
 
     /**
@@ -270,6 +322,7 @@ class GoogleDriveService
             'size'        => (int) $f->getSize(),
             'webViewLink' => $f->getWebViewLink() ?: 'https://drive.google.com/file/d/' . $f->getId() . '/view',
             'createdTime' => $f->getCreatedTime(),
+            'md5Checksum' => $f->getMd5Checksum() ?: null,
         ];
     }
 

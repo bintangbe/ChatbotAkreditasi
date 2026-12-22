@@ -3,9 +3,12 @@
 namespace App\Http\Controllers;
 
 use App\Models\Document;
+use App\Services\Chatbot\KlienPinecone;
+use App\Services\Chatbot\PemuatDokumen;
 use App\Services\DocumentSyncService;
 use App\Services\GoogleDriveService;
 use App\Services\NotifikasiReferensi;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controllers\HasMiddleware;
@@ -54,6 +57,9 @@ class DocumentController extends Controller implements HasMiddleware
             'total'     => Document::count(),
             'q'         => $q,
             'maksMb'    => self::MAKS_KB / 1024,
+            // "Muat semua" hanya untuk 16 dokumen resmi, sama dengan isi basis pengetahuan versi n8n
+            'idMuatSemua' => Document::whereIn('google_drive_id', array_values(config('dokumen.drive', [])))
+                ->orderBy('file_name')->get(['id', 'title'])->map(fn ($d) => ['id' => $d->id, 'judul' => $d->title])->values(),
         ]);
     }
 
@@ -178,6 +184,7 @@ class DocumentController extends Controller implements HasMiddleware
                 'google_drive_link' => $info['webViewLink'] ?: $document->google_drive_link,
                 'mime_type'         => $info['mimeType'] ?: $document->mime_type,
                 'file_size'         => $info['size'] ?: $document->file_size,
+                'drive_md5'         => $info['md5Checksum'] ?? $document->drive_md5,
             ]);
 
             DB::commit();
@@ -194,12 +201,41 @@ class DocumentController extends Controller implements HasMiddleware
             );
         }
 
+        if ($fileBaru) {
+            // File diganti: pratinjau lama tidak berlaku lagi
+            $document->hapusCachePratinjau();
+        }
+
         $notifikasi->diperbarui($data['edit_title'], $judulLama, (bool) $fileBaru, $request->user());
 
         return redirect()->route('dokumen.index')->with('sukses', 'Dokumen "' . $data['edit_title'] . '" berhasil diperbarui di Google Drive dan database.');
     }
 
-    public function destroy(Request $request, Document $document, GoogleDriveService $drive, NotifikasiReferensi $notifikasi): RedirectResponse
+    /**
+     * Muat satu dokumen ke basis pengetahuan (Pinecone). Dipanggil lewat fetch dari
+     * halaman Dokumen, satu dokumen per permintaan, jadi tidak butuh queue worker.
+     */
+    public function muat(Document $document, PemuatDokumen $pemuat): JsonResponse
+    {
+        // Embedding bisa menunggu kuota (HTTP 429) beberapa kali
+        @set_time_limit(900);
+
+        try {
+            $h = $pemuat->muat($document);
+        } catch (Throwable $e) {
+            Log::error("Muat dokumen #{$document->id} gagal: " . $e->getMessage());
+
+            return response()->json(['ok' => false, 'pesan' => $e->getMessage()], 422);
+        }
+
+        return response()->json([
+            'ok'       => true,
+            'potongan' => $h['potongan'],
+            'pesan'    => "{$h['potongan']} potongan dari {$h['halaman_dipakai']} halaman dimuat.",
+        ]);
+    }
+
+    public function destroy(Request $request, Document $document, GoogleDriveService $drive, NotifikasiReferensi $notifikasi, KlienPinecone $pinecone): RedirectResponse
     {
         $judul = $document->title;
 
@@ -224,7 +260,25 @@ class DocumentController extends Controller implements HasMiddleware
 
         $notifikasi->dihapus($judul, $request->user());
 
-        return redirect()->route('dokumen.index')->with('sukses', 'Dokumen "' . $judul . '" dihapus dari Google Drive dan database.');
+        $pesan = 'Dokumen "' . $judul . '" dihapus dari Google Drive dan database.';
+
+        // Vektornya ikut dihapus. Kalau Pinecone gagal, dokumen tetap terhapus dan admin diberi peringatan.
+        try {
+            $ids = $pinecone->daftarId($document->google_drive_id . '#');
+            if ($ids) {
+                $pinecone->hapus($ids);
+            }
+            $pesan .= ' ' . count($ids) . ' potongan di basis pengetahuan ikut dihapus.';
+            $peringatan = null;
+        } catch (Throwable $e) {
+            Log::warning("Vektor dokumen {$document->google_drive_id} gagal dihapus dari Pinecone: " . $e->getMessage());
+            $peringatan = 'Potongan dokumen ini di basis pengetahuan (Pinecone) gagal dihapus dan mungkin masih muncul di jawaban chatbot. '
+                . 'ID awalan untuk dihapus manual: ' . $document->google_drive_id . '#';
+        }
+
+        $redirect = redirect()->route('dokumen.index')->with('sukses', $pesan);
+
+        return $peringatan ? $redirect->with('peringatan', $peringatan) : $redirect;
     }
 
     /** Nama file di Drive = judul + ekstensi. Karakter kontrol dan garis miring diganti spasi. */

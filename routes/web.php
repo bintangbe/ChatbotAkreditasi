@@ -85,6 +85,8 @@ Route::middleware('auth')->group(function () {
         Route::post('/dokumen/sinkron', [DocumentController::class, 'sync'])->middleware('throttle:6,1')->name('dokumen.sync');
         Route::put('/dokumen/{document}', [DocumentController::class, 'update'])->middleware('throttle:20,1')->name('dokumen.update');
         Route::delete('/dokumen/{document}', [DocumentController::class, 'destroy'])->name('dokumen.destroy');
+        // Muat satu dokumen ke basis pengetahuan; "Muat semua" = browser memanggil ini satu per satu
+        Route::post('/dokumen/{document}/muat', [DocumentController::class, 'muat'])->middleware('throttle:30,1')->name('dokumen.muat');
     });
 
     // Pengaturan > Pengguna & Peran (administrator)
