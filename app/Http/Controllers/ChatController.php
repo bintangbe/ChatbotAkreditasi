@@ -25,31 +25,12 @@ class ChatController extends Controller
         ]);
     }
 
-    public function queryPinecone()
-    {
-        // Mengambil API key dari file .env
-        $apiKey = env('PINECONE_API_KEY');
-        $host = env('PINECONE_HOST');
-
-        // Contoh memanggil REST API Pinecone menggunakan Laravel HTTP Client
-        $response = Http::withHeaders([
-            'Api-Key' => $apiKey,
-            'Content-Type' => 'application/json'
-        ])->post("https://{$host}/query", [
-            'topK' => 3,
-            'vector' => [/* nilai vektor Anda */],
-            'namespace' => 'chatbot-akreditasi'
-        ]);
-
-        return $response->json();
-    }
-
     public function sendMessage(Request $request, ChatbotService $chatbot)
     {
         $hasil = $chatbot->tanya(
             (string) $request->input('chatInput', ''),
             $request->user()?->id,
-            $this->sessionIdN8n($request),
+            $this->sessionIdPercakapan($request),
         );
 
         $data = ['reply' => $hasil['reply']];
@@ -64,7 +45,7 @@ class ChatController extends Controller
     }
 
     /**
-     * Session ID untuk memori percakapan di n8n: satu per percakapan di browser
+     * Session ID untuk memori percakapan (chat_logs.session_id): satu per percakapan di browser
      * (sessionId "sess-<uuid>" dari halaman Asisten AI), sehingga percakapan yang
      * berbeda tidak saling berbagi konteks.
      *
@@ -72,7 +53,7 @@ class ChatController extends Controller
      * dibaca walaupun sessionId-nya diketahui. Bila kosong / formatnya tidak
      * valid, kembali ke session Laravel (perilaku lama).
      */
-    private function sessionIdN8n(Request $request): string
+    private function sessionIdPercakapan(Request $request): string
     {
         $dariBrowser = (string) $request->input('sessionId', '');
         $sesi = preg_match('/^[A-Za-z0-9_-]{8,100}$/', $dariBrowser) ? $dariBrowser : session()->getId();

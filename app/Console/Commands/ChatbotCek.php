@@ -93,7 +93,7 @@ class ChatbotCek extends Command
 
         $baris = [];
         foreach ($stat['namespaces'] as $nama => $jumlah) {
-            $baris[] = [$nama === '' ? '(bawaan, versi n8n)' : $nama, $jumlah];
+            $baris[] = [$nama === '' ? '(bawaan, iterasi 1)' : $nama, $jumlah];
         }
         if (!array_key_exists($pinecone->namespace(), $stat['namespaces'])) {
             $baris[] = [$pinecone->namespace() . ' (belum ada, dibuat saat dokumen pertama dimuat)', 0];

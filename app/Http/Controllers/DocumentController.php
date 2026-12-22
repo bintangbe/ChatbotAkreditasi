@@ -57,7 +57,7 @@ class DocumentController extends Controller implements HasMiddleware
             'total'     => Document::count(),
             'q'         => $q,
             'maksMb'    => self::MAKS_KB / 1024,
-            // "Muat semua" hanya untuk 16 dokumen resmi, sama dengan isi basis pengetahuan versi n8n
+            // "Muat semua" hanya untuk 16 dokumen resmi, sama dengan isi basis pengetahuan iterasi 1
             'idMuatSemua' => Document::whereIn('google_drive_id', array_values(config('dokumen.drive', [])))
                 ->orderBy('file_name')->get(['id', 'title'])->map(fn ($d) => ['id' => $d->id, 'judul' => $d->title])->values(),
         ]);

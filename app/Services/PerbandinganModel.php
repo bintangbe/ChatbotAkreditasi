@@ -60,8 +60,8 @@ class PerbandinganModel
 
     private function penyedia(TestRun $run): string
     {
-        if ($run->mesin !== 'laravel') {
-            return 'n8n';
+        if ($run->iterasiSatu()) {
+            return 'workflow lama';
         }
 
         if ($run->model_uji) {

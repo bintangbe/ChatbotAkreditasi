@@ -5,7 +5,7 @@
 | Daftar dokumen akreditasi di Google Drive
 |--------------------------------------------------------------------------
 | Kiri : nama dokumen persis seperti yang muncul di jawaban chatbot
-|        (nama file di Pinecone/n8n, tanpa ".pdf").
+|        (nama file di Pinecone, tanpa ".pdf").
 | Kanan: ID file Google Drive.
 |
 | Cara ambil ID: buka file di Drive -> Bagikan -> Salin link, contoh

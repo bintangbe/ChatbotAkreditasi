@@ -40,7 +40,6 @@ class PengujianModelTest extends TestCase
         Http::preventStrayRequests();
 
         config([
-            'chatbot.mesin'                     => 'n8n',
             'chatbot.penyedia.gemini.kunci'     => 'kunci-gemini-uji',
             'chatbot.penyedia.openrouter.kunci' => 'kunci-or-uji',
             'chatbot.model.utama.nama'          => 'gemini-utama',
@@ -99,15 +98,23 @@ class PengujianModelTest extends TestCase
         $this->assertStringContainsString('gemini-cadangan', $run->label());
     }
 
-    public function test_run_tanpa_pilihan_model_memakai_jeda_bawaan_dan_mesin_config(): void
+    public function test_run_tanpa_pilihan_model_memakai_jeda_bawaan_dan_cadangan(): void
     {
         $d = $this->mulai();
         $run = TestRun::find($d['run_id']);
 
-        $this->assertSame('n8n', $run->mesin);
+        $this->assertSame('laravel', $run->mesin);
         $this->assertNull($run->model_uji);
         $this->assertSame(15, $d['jeda_detik']);
-        $this->assertStringContainsString('n8n', $run->label());
+        $this->assertStringContainsString('dengan cadangan', $run->label());
+    }
+
+    public function test_run_lama_diberi_label_iterasi_1(): void
+    {
+        $run = TestRun::create(['jenis' => 'akurasi', 'jumlah_rencana' => 1, 'selesai_pada' => now()]);
+
+        $this->assertStringContainsString('iterasi 1', $run->label());
+        $this->assertSame('workflow lama', app(PerbandinganModel::class)->baris($run)['penyedia']);
     }
 
     public function test_model_di_luar_pilihan_ditolak(): void

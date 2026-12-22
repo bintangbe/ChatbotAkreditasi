@@ -38,7 +38,6 @@ class AgenAkreditasiTest extends TestCase
         Http::preventStrayRequests();
 
         config([
-            'chatbot.mesin'                     => 'laravel',
             'chatbot.penyedia.gemini.kunci'     => 'kunci-gemini-uji',
             'chatbot.penyedia.openrouter.kunci' => 'kunci-or-uji',
             'chatbot.model.utama.nama'          => 'gemini-utama',
@@ -353,22 +352,20 @@ class AgenAkreditasiTest extends TestCase
         $this->assertSame('Dok', $agen->periksaTautan($teks, []));
     }
 
-    public function test_jalur_n8n_tetap_bawaan(): void
+    public function test_hasil_tanya_tetap_berbentuk_sama_dan_dicatat(): void
     {
-        config(['chatbot.mesin' => 'n8n', 'services.n8n.webhook_url' => 'http://n8n.uji/webhook/x']);
-        Http::fake(['http://n8n.uji/*' => Http::response(['output' => 'Jawaban n8n'])]);
+        $this->antrean['gemini-utama'] = [$this->jawaban('Jawaban.')];
 
         $h = $this->tanya();
 
-        $this->assertSame('Jawaban n8n', $h['reply']);
+        $this->assertSame(['reply', 'sources', 'status', 'durasi_ms', 'rujukan', 'log'], array_keys($h));
         $log = ChatLog::latest('id')->first();
-        $this->assertNull($log->model);
         $this->assertSame('u1-sesi-uji', $log->session_id);
+        $this->assertSame(config('chatbot.versi_prompt'), $log->versi_prompt);
     }
 
     public function test_perintah_chatbot_tanya_dicatat_sebagai_uji_manual(): void
     {
-        config(['chatbot.mesin' => 'n8n']); // perintah tetap memakai jalur Laravel
         $this->antrean['gemini-utama'] = [$this->jawaban('Jawaban terminal.')];
 
         $this->artisan('chatbot:tanya', ['pertanyaan' => 'Tes dari terminal'])->assertExitCode(0);

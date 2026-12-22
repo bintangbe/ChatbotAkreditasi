@@ -2,7 +2,7 @@
 
 /*
 |--------------------------------------------------------------------------
-| Chatbot asisten akreditasi (pengganti workflow n8n)
+| Chatbot asisten akreditasi (tanya-jawab dan pemuatan dokumen di Laravel)
 |--------------------------------------------------------------------------
 | Semua nama model dibaca dari .env supaya bisa diganti tanpa mengubah kode.
 | Kode lain membaca config('chatbot...'), tidak memanggil env() langsung.
@@ -10,13 +10,10 @@
 
 return [
 
-    // Masa pindah: "n8n" = webhook lama, "laravel" = AgenAkreditasi. Dihapus di Tahap 7.
-    'mesin' => env('CHATBOT_MESIN', 'n8n'),
-
     // Dicatat di chat_logs.versi_prompt dan test_runs.versi_prompt
     'versi_prompt' => env('CHATBOT_VERSI_PROMPT', 'v3.0-laravel'),
 
-    // System message hasil ekstraksi dari JSON workflow n8n (lihat tools/ambil_prompt.php)
+    // System message iterasi 1, diambil dari arsip JSON workflow lama (lihat tools/ambil_prompt.php)
     'file_prompt'      => resource_path('prompts/akreditasi.md'),
     'file_deskripsi_tool' => resource_path('prompts/deskripsi_tool.md'),
 
@@ -83,7 +80,7 @@ return [
         'maks_putaran' => 5, // putaran pencarian sebelum model dipaksa menjawab
     ],
 
-    // Simple Memory di n8n: contextWindowLength 15
+    // Sama dengan iterasi 1: 15 tanya-jawab terakhir
     'memori' => [
         'jumlah' => 15,
     ],
@@ -91,7 +88,7 @@ return [
     'pinecone' => [
         'host'      => env('PINECONE_HOST'),
         'kunci'     => env('PINECONE_API_KEY'),
-        // Namespace baru. Namespace bawaan berisi vektor versi n8n: jangan ditulis/dihapus.
+        // Namespace baru. Namespace bawaan berisi vektor iterasi 1: jangan ditulis/dihapus.
         'namespace' => env('PINECONE_NAMESPACE', 'laravel-v1'),
         'versi_api' => '2025-04',
         'batas_waktu' => 15,

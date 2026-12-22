@@ -208,8 +208,8 @@ class PengujianController extends Controller
         $modelUji = $data['model_uji'] ?? null;
 
         $run = TestRun::create([
-            // Run satu model selalu lewat jalur Laravel; selain itu mengikuti CHATBOT_MESIN
-            'mesin'            => $modelUji ? 'laravel' : (config('chatbot.mesin') === 'laravel' ? 'laravel' : 'n8n'),
+            // Run iterasi 1 punya mesin null; semua run baru memakai AgenAkreditasi
+            'mesin'            => 'laravel',
             'model_uji'        => $modelUji,
             'jeda_detik'       => $data['jeda_detik'] ?? self::JEDA_BAWAAN,
             'rencana_soal'     => $items,
@@ -217,7 +217,7 @@ class PengujianController extends Controller
             'test_question_id' => $data['jenis'] === 'reliabilitas' ? $data['test_question_id'] : null,
             'mode'             => $data['jenis'] === 'reliabilitas' ? $data['mode'] : null,
             'jumlah_rencana'   => count($items),
-            'versi_prompt'     => $modelUji ? (string) config('chatbot.versi_prompt') : app(ChatbotService::class)->versiPrompt(),
+            'versi_prompt'     => app(ChatbotService::class)->versiPrompt(),
             'dijalankan_oleh'  => $request->user()->id,
         ]);
 
@@ -271,11 +271,6 @@ class PengujianController extends Controller
 
         // Satu pertanyaan bisa sampai 60 detik (semua model) ditambah pencarian
         @set_time_limit(120);
-
-        // Run memakai mesin yang dipilih saat dimulai, walau CHATBOT_MESIN diubah di tengah run
-        if ($run->mesin) {
-            config(['chatbot.mesin' => $run->mesin]);
-        }
 
         // Sesi baru untuk setiap pertanyaan: jawaban tidak terpengaruh memori
         // percakapan sebelumnya, sehingga setiap ulangan benar-benar independen.

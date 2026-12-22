@@ -25,7 +25,7 @@ class PromptTest extends TestCase
 
     public function test_sama_dengan_json_n8n_kecuali_salah_ketik(): void
     {
-        $json = json_decode(file_get_contents(__DIR__ . '/../../../docs/revisi/ChatbotAsisten (8).json'), true);
+        $json = json_decode(file_get_contents(__DIR__ . '/../../../docs/arsip-n8n/ChatbotAsisten (8).json'), true);
         $asli = collect($json['nodes'])->firstWhere('name', 'AI Agent')['parameters']['options']['systemMessage'];
 
         $this->assertSame(str_replace('Jikaq', 'Jika', $asli), $this->prompt());

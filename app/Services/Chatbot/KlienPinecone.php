@@ -11,7 +11,7 @@ use RuntimeException;
  * REST Pinecone untuk index yang sudah ada (pengganti node "Pinecone Vector Store").
  *
  * Semua penulisan dan penghapusan HANYA ke namespace config('chatbot.pinecone.namespace').
- * Namespace bawaan ("") berisi vektor versi n8n dan sengaja tidak bisa disentuh dari sini.
+ * Namespace bawaan ("") berisi vektor iterasi 1 dan sengaja tidak bisa disentuh dari sini.
  */
 class KlienPinecone
 {
@@ -142,12 +142,12 @@ class KlienPinecone
         }
     }
 
-    /** Pengaman: tolak namespace kosong supaya vektor versi n8n tidak pernah tertimpa. */
+    /** Pengaman: tolak namespace kosong supaya vektor iterasi 1 tidak pernah tertimpa. */
     private function namespaceAman(): string
     {
         $ns = trim($this->namespace());
         if ($ns === '') {
-            throw new RuntimeException('PINECONE_NAMESPACE kosong. Namespace bawaan berisi vektor versi n8n dan tidak boleh dipakai.');
+            throw new RuntimeException('PINECONE_NAMESPACE kosong. Namespace bawaan berisi vektor iterasi 1 dan tidak boleh dipakai.');
         }
 
         return $ns;

@@ -59,14 +59,20 @@ class TestRun extends Model
             . ($this->selesai_pada ? '' : ' · belum selesai');
     }
 
-    /** "n8n" untuk run lama, nama model untuk run satu model, atau "dengan cadangan". */
+    /** "iterasi 1" untuk run versi lama, nama model untuk run satu model, atau "dengan cadangan". */
     public function labelModel(): string
     {
-        if ($this->mesin !== 'laravel') {
-            return 'n8n';
+        if ($this->iterasiSatu()) {
+            return 'iterasi 1';
         }
 
         return $this->model_uji ?: 'seperti pengguna (dengan cadangan)';
+    }
+
+    /** Run dari iterasi 1 (workflow lama): mesin kosong. */
+    public function iterasiSatu(): bool
+    {
+        return $this->mesin !== 'laravel';
     }
 
     /**

@@ -4,8 +4,8 @@ namespace App\Services\Chatbot;
 
 /**
  * Metadata dokumen dari nama file (pengganti node "Edit Fields").
- * Aturan disalin dari ekspresi n8n, dengan satu perbaikan: dokumen PerBAN-PT
- * diberi kriteria_led "Tidak diketahui". Di n8n nilainya keliru "C1, ..., C6"
+ * Aturan disalin dari workflow iterasi 1, dengan satu perbaikan: dokumen PerBAN-PT
+ * diberi kriteria_led "Tidak diketahui". Di iterasi 1 nilainya keliru "C1, ..., C6"
  * karena nama filenya mengandung kata "Lampiran".
  */
 class MetadataDokumen
@@ -85,7 +85,7 @@ class MetadataDokumen
             return self::PETA_LED[$kode] ?? self::TIDAK_DIKETAHUI;
         }
 
-        // Perbaikan dari n8n: PerBAN-PT dicek lebih dulu daripada "lampiran"
+        // Perbaikan dari iterasi 1: PerBAN-PT dicek lebih dulu daripada "lampiran"
         if ($perban) {
             return self::TIDAK_DIKETAHUI;
         }

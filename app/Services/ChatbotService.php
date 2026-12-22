@@ -4,8 +4,6 @@ namespace App\Services;
 
 use App\Models\ChatLog;
 use App\Services\Chatbot\AgenAkreditasi;
-use Illuminate\Http\Client\ConnectionException;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
@@ -13,9 +11,7 @@ use Throwable;
  * Satu-satunya jalur tanya-jawab chatbot: dipakai halaman Tanya Asisten AI dan
  * modul Pengujian Chatbot. Setiap pertanyaan dicatat ke chat_logs
  * (durasi, status, rujukan terdeteksi, pesan error, model, token).
- *
- * Selama masa pindah, CHATBOT_MESIN memilih jalur: "laravel" (AgenAkreditasi)
- * atau "n8n" (webhook lama).
+ * Jawaban dibuat AgenAkreditasi (Gemini, model cadangan, OpenRouter) dengan Pinecone.
  */
 class ChatbotService
 {
@@ -33,9 +29,7 @@ class ChatbotService
      */
     public function tanya(string $pertanyaan, ?int $userId, string $sessionId, string $sumber = ChatLog::SUMBER_CHAT, ?string $hanyaModel = null): array
     {
-        $h = config('chatbot.mesin') === 'laravel'
-            ? $this->tanyaLaravel($pertanyaan, $userId, $sessionId, $hanyaModel)
-            : $this->tanyaN8n($pertanyaan, $sessionId);
+        $h = $this->jawabAgen($pertanyaan, $userId, $sessionId, $hanyaModel);
 
         $status  = $h['status'];
         $jawaban = $status === ChatLog::STATUS_SUCCESS ? $h['jawaban'] : null;
@@ -52,11 +46,11 @@ class ChatbotService
     }
 
     /**
-     * Jalur Laravel: AgenAkreditasi (Gemini, cadangan, OpenRouter) dengan Pinecone.
+     * Jalankan AgenAkreditasi dan ubah hasilnya ke bentuk yang dicatat di chat_logs.
      *
      * @return array{status: string, jawaban: ?string, durasi_ms: int, galat: ?string, rincian: array}
      */
-    private function tanyaLaravel(string $pertanyaan, ?int $userId, string $sessionId, ?string $hanyaModel): array
+    private function jawabAgen(string $pertanyaan, ?int $userId, string $sessionId, ?string $hanyaModel): array
     {
         // 60 detik untuk model + waktu pencarian; jangan sampai dihentikan PHP lebih dulu
         @set_time_limit((int) config('chatbot.batas_waktu.pertanyaan', 60) + 30);
@@ -67,7 +61,7 @@ class ChatbotService
             $h = $this->agen->jawab($pertanyaan, $userId, $sessionId, $hanyaModel);
         } catch (Throwable $e) {
             // Mis. file prompt tidak terbaca: tetap dicatat sebagai error, pengguna melihat PESAN_GAGAL
-            Log::error('Chatbot Laravel gagal: ' . $e->getMessage());
+            Log::error('Chatbot gagal: ' . $e->getMessage());
 
             return [
                 'status'    => ChatLog::STATUS_ERROR,
@@ -104,89 +98,10 @@ class ChatbotService
         ];
     }
 
-    /**
-     * Jalur lama: webhook n8n (selama masa pindah, CHATBOT_MESIN=n8n).
-     *
-     * @return array{status: string, jawaban: ?string, durasi_ms: int, galat: ?string}
-     */
-    private function tanyaN8n(string $pertanyaan, string $sessionId): array
-    {
-        $mulai    = microtime(true);
-        $durasiMs = 0;
-        $status   = ChatLog::STATUS_ERROR;
-        $jawaban  = null;
-        $errorMsg = null;
-        $reply    = self::PESAN_GAGAL;
-
-        try {
-            $response = Http::timeout(30)->post(config('services.n8n.webhook_url'), [
-                'chatInput' => $pertanyaan,
-                'sessionId' => $sessionId,
-            ]);
-
-            $durasiMs = $this->durasiSejak($mulai);
-            $rawBody  = $response->body();
-
-            // Catat respons mentah ke log (untuk debugging developer, tidak tampil ke user)
-            Log::info('Respons mentah n8n: ' . $rawBody);
-
-            // Kalau n8n merespons dengan status error (4xx/5xx, termasuk HTTP 500)
-            if ($response->failed()) {
-                Log::error('n8n merespons dengan status gagal: ' . $response->status() . ' | Body: ' . $rawBody);
-
-                // 408/504 = n8n atau proxy di depannya kehabisan waktu
-                $status   = in_array($response->status(), [408, 504], true) ? ChatLog::STATUS_TIMEOUT : ChatLog::STATUS_ERROR;
-                $errorMsg = 'HTTP ' . $response->status() . ': ' . mb_substr($rawBody, 0, 2000);
-            } else {
-                $jawabanN8n = json_decode($rawBody, true);
-
-                if (is_array($jawabanN8n)) {
-                    if (isset($jawabanN8n['output'])) {
-                        $reply = $jawabanN8n['output'];
-                    } elseif (isset($jawabanN8n[0]['output'])) {
-                        $reply = $jawabanN8n[0]['output'];
-                    } elseif (isset($jawabanN8n['text'])) {
-                        $reply = $jawabanN8n['text'];
-                    } else {
-                        // JSON valid tapi strukturnya tidak dikenali
-                        Log::warning('Struktur respons n8n tidak dikenali: ' . $rawBody);
-                        $errorMsg = 'Struktur respons n8n tidak dikenali';
-                    }
-                } else {
-                    // Bukan JSON sama sekali
-                    Log::warning('Respons n8n bukan JSON valid: ' . $rawBody);
-                    $errorMsg = 'Respons n8n bukan JSON valid';
-                }
-
-                // Jawaban hanya dianggap sukses kalau benar-benar didapat dari n8n
-                if ($errorMsg === null) {
-                    $status  = ChatLog::STATUS_SUCCESS;
-                    $jawaban = (string) $reply;
-                } else {
-                    $errorMsg .= ': ' . mb_substr($rawBody, 0, 2000);
-                }
-            }
-        } catch (\Exception $e) {
-            Log::error('Error Laravel saat menghubungi n8n: ' . $e->getMessage());
-
-            // cURL error 28 = melewati batas Http::timeout()
-            $isTimeout = $e instanceof ConnectionException
-                && (str_contains($e->getMessage(), 'cURL error 28') || stripos($e->getMessage(), 'timed out') !== false);
-
-            $status   = $isTimeout ? ChatLog::STATUS_TIMEOUT : ChatLog::STATUS_ERROR;
-            $durasiMs = $durasiMs ?: $this->durasiSejak($mulai);
-            $errorMsg = get_class($e) . ': ' . $e->getMessage();
-        }
-
-        return ['status' => $status, 'jawaban' => $jawaban, 'durasi_ms' => $durasiMs, 'galat' => $errorMsg];
-    }
-
     /** Versi prompt yang sedang dipakai, dicatat di chat_logs dan test_runs. */
     public function versiPrompt(): string
     {
-        return config('chatbot.mesin') === 'laravel'
-            ? (string) config('chatbot.versi_prompt')
-            : (string) config('services.n8n.prompt_version', 'v1.0');
+        return (string) config('chatbot.versi_prompt');
     }
 
     private function durasiSejak(float $mulai): int
