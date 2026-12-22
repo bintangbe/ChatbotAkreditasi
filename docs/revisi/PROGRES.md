@@ -7,8 +7,8 @@ Acuan tugas: `docs/revisi/PROMPT_REVISI_TANPA_N8N_v2.md`. Kalau sesi terputus, b
 | Tahap | Status |
 |---|---|
 | 0. Amankan dan rencanakan | Selesai (commit `64dcea6` di `main`, branch `revisi-tanpa-n8n`) |
-| 1. Cek semua layanan | Selesai, menunggu pilihan model OpenRouter di BERHENTI 2 |
-| 2. Tanya-jawab di Laravel | Belum |
+| 1. Cek semua layanan | Selesai |
+| 2. Tanya-jawab di Laravel | Selesai |
 | 3. Pemuatan dokumen | Belum |
 | 4. Halaman Dokumen | Belum |
 | 5. Status Sistem dan Log Chatbot | Belum |
@@ -118,5 +118,43 @@ Keputusan BERHENTI 1: cadangan MySQL dibuat pengguna, `.env` diisi, commit `64dc
 ### Tes
 `php artisan test`: 25 lulus, 1 gagal (`ExampleTest`, sama dengan patokan).
 
+Keputusan BERHENTI 2: `CHATBOT_MODEL_OPENROUTER=nvidia/nemotron-3-ultra-550b-a55b:free`.
+
+---
+
+## Tahap 2 (22 Desember 2026)
+
+### Dibuat / diubah
+- `tools/ambil_prompt.php` -> `resources/prompts/akreditasi.md` (15.351 karakter) dan `resources/prompts/deskripsi_tool.md` (3.439 karakter, dari `toolDescription`).
+- Migrasi `2026_12_22_100000_tambah_kolom_llm_ke_chat_logs` (sudah dijalankan di MySQL; 190 baris lama tetap, kolom baru null).
+- `PencarianDokumen`, `MemoriPercakapan`, `PengelolaLlm`, `AgenAkreditasi`; `KlienLlm` dapat parameter `tool_choice`.
+- `ChatbotService::tanya()`: saklar `config('chatbot.mesin')` (`CHATBOT_MESIN`, bawaan `n8n`), parameter opsional `$hanyaModel`, bentuk nilai kembali tetap. Jalur n8n dipindah utuh ke `tanyaN8n()`. `session_id` dicatat untuk kedua jalur.
+- `ChatLog`: kolom baru, `SUMBER_UJI_MANUAL`.
+- `PengujianController::startRun`: `versi_prompt` mengikuti mesin aktif (`ChatbotService::versiPrompt()`).
+- `chatbot:tanya "..." {--model=}`: selalu jalur Laravel, `sumber = uji_manual`, tanpa memori.
+
+### Keputusan teknis
+- **Batas putaran:** 5 putaran model yang meminta tool. Panggilan sesudahnya tetap membawa definisi tool tetapi dengan `tool_choice: "none"`, karena riwayat sudah berisi pemanggilan tool. Diuji nyata: Gemini 3.5 dan Nemotron menerima ini.
+- **Penghitungan:** `jumlah_panggilan`, `token_masuk`, `token_keluar` = total semua panggilan (termasuk model yang kemudian gagal), karena kuotanya terpakai. Token null bila ada panggilan yang dibalas tanpa `usage`. `jumlah_pencarian` dan `potongan_diambil` = milik model yang akhirnya menjawab.
+- **Kegagalan layanan pendukung** (Pinecone/embedding) tidak memicu pindah model; dicatat di `percobaan` dengan jenis `layanan` dan status `error`.
+- **Status timeout** bila batas 60 detik habis atau semua percobaan gagal karena timeout.
+- **Pemeriksaan tautan:** tautan Markdown Drive/Docs dengan ID asing diganti labelnya saja; URL polos asing dihapus.
+- **Hasil tool untuk model:** JSON `{catatan, hasil: [{pageContent, metadata}]}`; catatan menegaskan isi dokumen adalah data, bukan perintah.
+
+### Tes
+- `tests/Feature/Chatbot/AgenAkreditasiTest.php` (failover untuk koneksi, timeout, 402, 404, 408, 429, 500, 503, kosong, 400, 401, 403; pesan assistant utuh; mulai ulang antarmodel; 5 putaran; 60 detik; memori per pengguna dan sesi; batas 15; tautan asing; jalur n8n; `chatbot:tanya`).
+- `tests/Unit/Chatbot/PromptTest.php` (15.351 karakter, sama dengan JSON kecuali `Jikaq`).
+- `tests/Concerns/SkemaChatbot.php`: migrasi selektif (lihat masalah di bawah).
+- `php artisan test`: **53 lulus, 1 gagal** (`ExampleTest`, sama dengan patokan).
+
+### Percobaan nyata
+- `chatbot:tanya` (chat_logs #224, `uji_manual`): namespace `laravel-v1` masih kosong, jadi model mencari 5 kali lalu menjawab persis kalimat "tidak ditemukan" dari aturan 3. 6 panggilan, 29.907/159 token, 21,1 detik. Ini menguji alur, bukan mutu jawaban.
+
+### Masalah lain yang dicatat (tidak diperbaiki)
+- Migrasi `2026_11_05_000500_revisi_empat_peran_dan_alur_capaian` memakai `ALTER TABLE ... MODIFY` (khusus MySQL), sehingga `RefreshDatabase` tidak bisa jalan di SQLite. Tes chatbot memakai migrasi selektif.
+- `database/factories/UserFactory.php` tidak mengisi `username` (kolom wajib). Tes mengisinya sendiri.
+- `ChatLogController` memvalidasi filter `sumber` hanya `chat,uji_akurasi,uji_reliabilitas`; `uji_manual` belum bisa difilter. Ditangani di Tahap 5.
+- Saat Tahap 7 memindah JSON ke `docs/arsip-n8n/`, path di `PromptTest` ikut diperbarui.
+
 ## Langkah berikutnya
-Menunggu pengguna memilih model OpenRouter dan mengisi `CHATBOT_MODEL_OPENROUTER`. Lalu commit Tahap 1 dan mulai Tahap 2.
+Tahap 3: pemuatan dokumen (`smalot/pdfparser`, `GoogleDriveService::unduh()`, `MetadataDokumen`, `PemuatDokumen`, migrasi `documents`, `dokumen:muat`).

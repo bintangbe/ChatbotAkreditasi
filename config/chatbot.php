@@ -10,6 +10,9 @@
 
 return [
 
+    // Masa pindah: "n8n" = webhook lama, "laravel" = AgenAkreditasi. Dihapus di Tahap 7.
+    'mesin' => env('CHATBOT_MESIN', 'n8n'),
+
     // Dicatat di chat_logs.versi_prompt dan test_runs.versi_prompt
     'versi_prompt' => env('CHATBOT_VERSI_PROMPT', 'v3.0-laravel'),
 
