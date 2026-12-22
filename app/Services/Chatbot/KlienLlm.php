@@ -61,12 +61,14 @@ class KlienLlm
      * @param  list<array|stdClass>  $pesan   riwayat pesan format OpenAI
      * @param  list<array>  $tools            definisi tool format OpenAI (boleh kosong)
      * @param  float|null  $batasDetik        sisa waktu pertanyaan; dipakai bila lebih kecil dari batas per panggilan
+     * @param  string|null  $pilihanTool      "none" = model dilarang memanggil tool (definisi tetap dikirim
+     *                                        karena riwayat pesan sudah berisi pemanggilan tool)
      * @return array{pesan: stdClass, konten: ?string, tool_calls: list<array{id: string, nama: string, argumen: array}>,
      *               token_masuk: ?int, token_keluar: ?int, selesai: ?string, model_dilaporkan: ?string, durasi_ms: int}
      *
      * @throws GagalLlm
      */
-    public function panggil(array $model, array $pesan, array $tools = [], ?float $batasDetik = null): array
+    public function panggil(array $model, array $pesan, array $tools = [], ?float $batasDetik = null, ?string $pilihanTool = null): array
     {
         $penyedia = config("chatbot.penyedia.{$model['penyedia']}");
         $kunci    = trim((string) ($penyedia['kunci'] ?? ''));
@@ -88,6 +90,10 @@ class KlienLlm
 
         if ($tools) {
             $body['tools'] = $tools;
+
+            if ($pilihanTool !== null) {
+                $body['tool_choice'] = $pilihanTool;
+            }
         }
 
         $timeout = (float) config('chatbot.batas_waktu.panggilan', 25);

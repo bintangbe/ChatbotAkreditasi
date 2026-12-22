@@ -3,19 +3,27 @@
 namespace App\Services;
 
 use App\Models\ChatLog;
+use App\Services\Chatbot\AgenAkreditasi;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
 /**
- * Satu-satunya jalur ke webhook n8n: dipakai halaman Tanya Asisten AI dan
+ * Satu-satunya jalur tanya-jawab chatbot: dipakai halaman Tanya Asisten AI dan
  * modul Pengujian Chatbot. Setiap pertanyaan dicatat ke chat_logs
- * (durasi, status, rujukan terdeteksi, pesan error).
+ * (durasi, status, rujukan terdeteksi, pesan error, model, token).
+ *
+ * Selama masa pindah, CHATBOT_MESIN memilih jalur: "laravel" (AgenAkreditasi)
+ * atau "n8n" (webhook lama).
  */
 class ChatbotService
 {
     public const PESAN_GAGAL = 'Maaf, sistem sedang mengalami gangguan. Silakan coba beberapa saat lagi.';
+
+    public function __construct(private AgenAkreditasi $agen)
+    {
+    }
 
     /**
      * @return array{reply: string, sources: array, status: string, durasi_ms: int, rujukan: list<string>, log: ?ChatLog}
@@ -23,7 +31,85 @@ class ChatbotService
      *   sources chip referensi bertautan (hanya dokumen terdaftar)
      *   rujukan rujukan yang terdeteksi (dokumen + pasal), sama dengan chat_logs.rujukan_terdeteksi
      */
-    public function tanya(string $pertanyaan, ?int $userId, string $sessionId, string $sumber = ChatLog::SUMBER_CHAT): array
+    public function tanya(string $pertanyaan, ?int $userId, string $sessionId, string $sumber = ChatLog::SUMBER_CHAT, ?string $hanyaModel = null): array
+    {
+        $h = config('chatbot.mesin') === 'laravel'
+            ? $this->tanyaLaravel($pertanyaan, $userId, $sessionId, $hanyaModel)
+            : $this->tanyaN8n($pertanyaan, $sessionId);
+
+        $status  = $h['status'];
+        $jawaban = $status === ChatLog::STATUS_SUCCESS ? $h['jawaban'] : null;
+        $rujukan = $jawaban !== null ? $this->detectRujukan($jawaban) : [];
+
+        return [
+            'reply'     => $jawaban ?? self::PESAN_GAGAL,
+            'sources'   => $jawaban !== null ? $this->extractSources($jawaban) : [],
+            'status'    => $status,
+            'durasi_ms' => $h['durasi_ms'],
+            'rujukan'   => $rujukan,
+            'log'       => $this->catatChat($userId, $sumber, $sessionId, $pertanyaan, $jawaban, $status, $h['durasi_ms'], $rujukan, $h['galat'], $h['rincian'] ?? []),
+        ];
+    }
+
+    /**
+     * Jalur Laravel: AgenAkreditasi (Gemini, cadangan, OpenRouter) dengan Pinecone.
+     *
+     * @return array{status: string, jawaban: ?string, durasi_ms: int, galat: ?string, rincian: array}
+     */
+    private function tanyaLaravel(string $pertanyaan, ?int $userId, string $sessionId, ?string $hanyaModel): array
+    {
+        // 60 detik untuk model + waktu pencarian; jangan sampai dihentikan PHP lebih dulu
+        @set_time_limit((int) config('chatbot.batas_waktu.pertanyaan', 60) + 30);
+
+        $mulai = microtime(true);
+
+        try {
+            $h = $this->agen->jawab($pertanyaan, $userId, $sessionId, $hanyaModel);
+        } catch (Throwable $e) {
+            // Mis. file prompt tidak terbaca: tetap dicatat sebagai error, pengguna melihat PESAN_GAGAL
+            Log::error('Chatbot Laravel gagal: ' . $e->getMessage());
+
+            return [
+                'status'    => ChatLog::STATUS_ERROR,
+                'jawaban'   => null,
+                'durasi_ms' => $this->durasiSejak($mulai),
+                'galat'     => get_class($e) . ': ' . mb_substr($e->getMessage(), 0, 2000),
+                'rincian'   => [],
+            ];
+        }
+
+        $galat = $h['galat'];
+        if ($h['status'] !== ChatLog::STATUS_SUCCESS && $h['percobaan']) {
+            $galat .= ' | ' . implode(' | ', array_map(
+                fn ($p) => "{$p['model']}: {$p['jenis']} {$p['pesan']}",
+                $h['percobaan']
+            ));
+        }
+
+        return [
+            'status'    => $h['status'],
+            'jawaban'   => $h['jawaban'],
+            'durasi_ms' => $this->durasiSejak($mulai),
+            'galat'     => $galat !== null ? mb_substr($galat, 0, 2000) : null,
+            'rincian'   => [
+                'penyedia'         => $h['penyedia'],
+                'model'            => $h['model'],
+                'jumlah_panggilan' => $h['jumlah_panggilan'],
+                'jumlah_pencarian' => $h['jumlah_pencarian'],
+                'token_masuk'      => $h['token_masuk'],
+                'token_keluar'     => $h['token_keluar'],
+                'percobaan'        => $h['percobaan'] ?: null,
+                'potongan_diambil' => $h['potongan_diambil'] ?: null,
+            ],
+        ];
+    }
+
+    /**
+     * Jalur lama: webhook n8n (selama masa pindah, CHATBOT_MESIN=n8n).
+     *
+     * @return array{status: string, jawaban: ?string, durasi_ms: int, galat: ?string}
+     */
+    private function tanyaN8n(string $pertanyaan, string $sessionId): array
     {
         $mulai    = microtime(true);
         $durasiMs = 0;
@@ -92,16 +178,15 @@ class ChatbotService
             $errorMsg = get_class($e) . ': ' . $e->getMessage();
         }
 
-        $rujukan = $jawaban !== null ? $this->detectRujukan($jawaban) : [];
+        return ['status' => $status, 'jawaban' => $jawaban, 'durasi_ms' => $durasiMs, 'galat' => $errorMsg];
+    }
 
-        return [
-            'reply'     => (string) $reply,
-            'sources'   => $status === ChatLog::STATUS_SUCCESS ? $this->extractSources($jawaban) : [],
-            'status'    => $status,
-            'durasi_ms' => $durasiMs,
-            'rujukan'   => $rujukan,
-            'log'       => $this->catatChat($userId, $sumber, $pertanyaan, $jawaban, $status, $durasiMs, $rujukan, $errorMsg),
-        ];
+    /** Versi prompt yang sedang dipakai, dicatat di chat_logs dan test_runs. */
+    public function versiPrompt(): string
+    {
+        return config('chatbot.mesin') === 'laravel'
+            ? (string) config('chatbot.versi_prompt')
+            : (string) config('services.n8n.prompt_version', 'v1.0');
     }
 
     private function durasiSejak(float $mulai): int
@@ -116,24 +201,27 @@ class ChatbotService
     private function catatChat(
         ?int $userId,
         string $sumber,
+        string $sessionId,
         string $pertanyaan,
         ?string $jawaban,
         string $status,
         int $durasiMs,
         array $rujukan,
         ?string $errorMessage,
+        array $rincian = [],
     ): ?ChatLog {
         try {
-            return ChatLog::create([
+            return ChatLog::create($rincian + [
                 'user_id'            => $userId,
                 'sumber'             => $sumber,
+                'session_id'         => mb_substr($sessionId, 0, 150),
                 'pertanyaan'         => $pertanyaan,
                 'jawaban'            => $jawaban,
                 'status'             => $status,
                 'durasi_ms'          => $durasiMs,
                 'jumlah_rujukan'     => count($rujukan),
                 'rujukan_terdeteksi' => $rujukan ?: null,
-                'versi_prompt'       => config('services.n8n.prompt_version', 'v1.0'),
+                'versi_prompt'       => $this->versiPrompt(),
                 'error_message'      => $errorMessage,
             ]);
         } catch (Throwable $e) {

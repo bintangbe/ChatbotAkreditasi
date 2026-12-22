@@ -182,7 +182,7 @@ class PengujianController extends Controller
             'test_question_id' => $data['jenis'] === 'reliabilitas' ? $data['test_question_id'] : null,
             'mode'             => $data['jenis'] === 'reliabilitas' ? $data['mode'] : null,
             'jumlah_rencana'   => count($items),
-            'versi_prompt'     => config('services.n8n.prompt_version', 'v1.0'),
+            'versi_prompt'     => app(ChatbotService::class)->versiPrompt(),
             'dijalankan_oleh'  => $request->user()->id,
         ]);
 
