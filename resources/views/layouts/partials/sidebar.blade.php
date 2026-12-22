@@ -1,6 +1,6 @@
 {{-- SIDEBAR NAVIGASI SIAKRED (dev.md §2). Di bawah 1024px jadi menu geser. --}}
 <aside id="sidebar" aria-label="Navigasi utama"
-       class="fixed inset-y-0 left-0 z-40 w-[280px] max-w-[85vw] -translate-x-full lg:translate-x-0 lg:static shrink-0 transition-transform duration-200 bg-[#A8101A] text-gray-100 flex flex-col">
+       class="fixed inset-y-0 left-0 z-40 w-[280px] max-w-[85vw] -translate-x-full lg:translate-x-0 lg:static shrink-0 transition-transform duration-200 facet-bg text-gray-100 flex flex-col">
 
     {{-- Logo + nama aplikasi --}}
     <div class="px-4 pt-5 pb-4 flex items-center gap-3 border-b border-white/10 shrink-0">
@@ -9,7 +9,7 @@
         </div>
         <div class="min-w-0 flex-1">
             <p class="text-[17px] font-bold leading-tight tracking-tight">SIAKRED</p>
-            <p class="text-[13px] text-white/70 leading-snug">Sistem Informasi Akreditasi Prodi</p>
+            <p class="text-[13px] text-white leading-snug">Sistem Informasi Akreditasi Prodi</p>
         </div>
         <button type="button" id="sidebar-close" aria-label="Tutup menu" class="lg:hidden -mr-1 p-2 rounded-lg hover:bg-white/10 shrink-0">
             @include('layouts.partials.icon', ['name' => 'close'])
@@ -21,15 +21,20 @@
         $user = auth()->user();
         $peranUser = $user?->roleCodes() ?? [];
         $peranUtama = $user?->peranUtama();
-        $boleh = fn ($m) => (bool) array_intersect($m['roles'] ?? [], $peranUser);
+        // 'roles' = peran yang boleh melihat; 'hide_for' = peran yang menu-nya disembunyikan (menang atas 'roles').
+        $disembunyikan = fn ($m) => (bool) array_intersect($m['hide_for'] ?? [], $peranUser);
+        $boleh = fn ($m) => (bool) array_intersect($m['roles'] ?? [], $peranUser) && ! $disembunyikan($m);
         $label = fn ($l) => is_array($l) ? ($l[$peranUtama] ?? reset($l)) : $l;
 
         $menu = collect(config('siakred.menu'))
-            ->map(function ($m) use ($boleh, $label, $peranUtama) {
+            ->map(function ($m) use ($boleh, $disembunyikan, $label, $peranUtama) {
                 if (!empty($m['divider'])) {
-                    return $m;
+                    return $disembunyikan($m) ? null : $m;
                 }
                 if (isset($m['children'])) {
+                    if ($disembunyikan($m)) {
+                        return null;
+                    }
                     $anak = array_values(array_filter($m['children'], $boleh));
                     if (count($anak) === 1) {
                         // Grup dengan satu anak -> tautan biasa berlabel nama grup
@@ -56,7 +61,7 @@
         $badge = $badgeDipakai->mapWithKeys(fn ($b) => [$b => $hitungBadge[$b]()]);
     @endphp
 
-    <nav class="flex-1 overflow-y-auto overscroll-contain px-3 py-3 space-y-0.5 text-[15px]">
+    <nav class="flex-1 min-h-0 flex flex-col overflow-y-auto overscroll-contain px-3 py-3 space-y-0.5 text-[15px]">
         @foreach ($menu as $item)
             @if (!empty($item['divider']))
                 <div class="my-2 border-t border-white/15" role="separator"></div>
@@ -64,7 +69,7 @@
             @elseif (isset($item['children']))
                 @php $groupActive = collect($item['children'])->contains(fn ($c) => request()->routeIs($c['route'])); @endphp
                 <details class="nav-group" @if ($groupActive) open @endif>
-                    <summary class="flex items-center gap-3 px-3 py-2.5 rounded-lg cursor-pointer select-none hover:bg-white/10 font-medium {{ $groupActive ? 'text-white' : '' }}">
+                    <summary class="flex items-center gap-3 px-3 py-2.5 rounded-lg cursor-pointer select-none hover:bg-white/[.08] transition-colors duration-150 font-medium {{ $groupActive ? 'text-white' : '' }}">
                         @include('layouts.partials.icon', ['name' => $item['icon']])
                         <span class="flex-1 min-w-0 truncate">{{ $item['label'] }}</span>
                         @include('layouts.partials.icon', ['name' => 'chevron', 'class' => 'nav-chevron h-4 w-4 opacity-70 transition-transform'])
@@ -73,7 +78,7 @@
                         @foreach ($item['children'] as $child)
                             @php $active = request()->routeIs($child['route']); @endphp
                             <a href="{{ route($child['route']) }}"
-                               class="block px-3 py-2 rounded-lg text-[14.5px] truncate transition-colors {{ $active ? 'bg-white/15 text-white font-semibold' : 'text-white/80 hover:bg-white/10 hover:text-white' }}"
+                               class="relative block px-3 py-2 rounded-lg text-[14.5px] truncate transition-colors duration-150 {{ $active ? 'bg-white/[.12] text-white font-semibold before:absolute before:left-0 before:top-1.5 before:bottom-1.5 before:w-[3px] before:rounded-r before:bg-white' : 'text-white hover:bg-white/[.10]' }}"
                                @if ($active) aria-current="page" @endif>{{ $child['label'] }}</a>
                         @endforeach
                     </div>
@@ -82,7 +87,7 @@
             @else
                 @php $active = request()->routeIs($item['route']); @endphp
                 <a href="{{ route($item['route']) }}"
-                   class="flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium transition-colors {{ $active ? 'bg-white/15 text-white' : 'hover:bg-white/10' }} {{ !empty($item['special']) && !$active ? 'bg-white/[.06]' : '' }}"
+                   class="relative shrink-0 flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium transition-colors duration-150 {{ $active ? 'bg-white/[.12] text-white before:absolute before:left-0 before:top-2 before:bottom-2 before:w-[3px] before:rounded-r before:bg-white' : 'hover:bg-white/[.08]' }} {{ !empty($item['special']) && !$active ? 'bg-white/[.06]' : '' }}"
                    @if ($active) aria-current="page" @endif>
                     @include('layouts.partials.icon', ['name' => $item['icon']])
                     <span class="flex-1 min-w-0 truncate">{{ $item['label'] }}</span>
@@ -107,11 +112,11 @@
             </div>
             <div class="min-w-0 flex-1">
                 <p class="text-[14.5px] font-medium truncate">{{ auth()->user()->name }}</p>
-                <p class="text-xs text-white/60 truncate">{{ auth()->user()->roles->pluck('nama')->implode(', ') ?: 'Tanpa peran' }}</p>
+                <p class="text-xs text-white truncate">{{ auth()->user()->roles->pluck('nama')->implode(', ') ?: 'Tanpa peran' }}</p>
             </div>
             <form method="POST" action="{{ route('logout') }}" class="shrink-0">
                 @csrf
-                <button type="submit" title="Keluar" aria-label="Keluar" class="p-2 rounded-lg hover:bg-white/10">
+                <button type="submit" title="Keluar" aria-label="Keluar" class="p-2 rounded-lg hover:bg-white/10 transition-colors duration-150">
                     @include('layouts.partials.icon', ['name' => 'logout'])
                 </button>
             </form>

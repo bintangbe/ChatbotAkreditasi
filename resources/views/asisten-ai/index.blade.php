@@ -4,10 +4,10 @@
 @section('header_width', 'max-w-[960px]')
 
 @push('head')
-<!-- Render Markdown + sanitasi -->
-<script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
-<!-- PDF.js: menggambar halaman PDF untuk pratinjau saat hover -->
+<!-- Render Markdown + sanitasi (disimpan lokal agar tidak bergantung pada CDN) -->
+<script src="{{ asset('js/vendor/marked.min.js') }}"></script>
+<script src="{{ asset('js/vendor/purify.min.js') }}"></script>
+<!-- PDF.js: menggambar halaman PDF untuk pratinjau saat hover & panel dokumen -->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script>
     if (window.pdfjsLib) {
@@ -16,6 +16,7 @@
 </script>
 <style>
 @verbatim
+    /* ===== INDIKATOR MENGETIK ===== */
     .typing-dot { animation: typingBounce 1.2s infinite ease-in-out; }
     .typing-dot:nth-child(2) { animation-delay: 0.2s; }
     .typing-dot:nth-child(3) { animation-delay: 0.4s; }
@@ -24,13 +25,32 @@
         30% { transform: translateY(-5px); opacity: 1; }
     }
     #chat-area::-webkit-scrollbar { width: 6px; }
-    #chat-area::-webkit-scrollbar-thumb { background-color: #f0c4c6; border-radius: 9999px; }
+    #chat-area::-webkit-scrollbar-thumb { background-color: #E8CDD0; border-radius: 9999px; }
     textarea#message-input { field-sizing: content; }
-    @media (prefers-reduced-motion: reduce) { .typing-dot { animation: none; } }
 
-    /* ===== KOTAK PRATINJAU DOKUMEN (hanya tampilan) ===== */
+    /* ===== ANIMASI PESAN BARU ===== */
+    .msg-in { animation: msgIn .18s var(--ease) both; }
+    @keyframes msgIn {
+        from { opacity: 0; transform: translateY(6px); }
+        to   { opacity: 1; transform: none; }
+    }
+
+    /* ===== RIWAYAT CHAT DI SIDEBAR: scrollbar 4px, hanya terlihat saat hover ===== */
+    #history-list::-webkit-scrollbar { width: 4px; }
+    #history-list::-webkit-scrollbar-track { background: transparent; }
+    #history-list::-webkit-scrollbar-thumb { background: transparent; border-radius: 9999px; }
+    #history-list:hover::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .28); }
+    @supports not selector(::-webkit-scrollbar) {
+        #history-list { scrollbar-width: thin; scrollbar-color: transparent transparent; }
+        #history-list:hover { scrollbar-color: rgba(255, 255, 255, .28) transparent; }
+    }
+    .hist-row .hist-more { opacity: 0; }
+    .hist-row:hover .hist-more, .hist-row:focus-within .hist-more, .hist-more[aria-expanded="true"] { opacity: 1; }
+    @media (hover: none) { .hist-row .hist-more { opacity: 1; } }
+
+    /* ===== KOTAK PRATINJAU DOKUMEN (hover) ===== */
     #doc-preview {
-        box-shadow: 0 24px 48px -12px rgba(135, 13, 22, .30), 0 8px 18px -8px rgba(0, 0, 0, .18);
+        box-shadow: 0 24px 48px -12px rgba(31, 35, 40, .28), 0 8px 18px -8px rgba(0, 0, 0, .18);
         transform-origin: top left;
         animation: pvIn .18s ease-out;
     }
@@ -39,7 +59,7 @@
         to   { opacity: 1; transform: none; }
     }
     .pv-skeleton {
-        background: linear-gradient(100deg, #f5f5f6 30%, #ffeaea 50%, #f5f5f6 70%);
+        background: linear-gradient(100deg, #fafafa 30%, #fdecee 50%, #fafafa 70%);
         background-size: 200% 100%;
         animation: pvShimmer 1.3s infinite linear;
     }
@@ -47,99 +67,102 @@
     .pv-page { box-shadow: 0 1px 2px rgba(0,0,0,.08), 0 4px 10px -4px rgba(0,0,0,.12); }
     .pv-img { opacity: 0; transition: opacity .3s ease; }
     .pv-img.loaded { opacity: 1; }
-    @media (prefers-reduced-motion: reduce) {
-        #doc-preview, .pv-skeleton { animation: none; }
-        .pv-img { transition: none; }
-    }
 
-    /* ===== TAMPILAN JAWABAN AI (Markdown) - BARU ===== */
-    .chat-md { line-height: 1.6; word-break: break-word; overflow-wrap: anywhere; }
+    /* ===== TIPOGRAFI JAWABAN AI (Markdown) ===== */
+    .chat-md { line-height: 1.7; color: var(--neutral-900); word-break: break-word; overflow-wrap: anywhere; }
     .chat-md > *:first-child { margin-top: 0; }
     .chat-md > *:last-child { margin-bottom: 0; }
-    .chat-md p { margin: 0 0 1rem; }
-    .chat-md strong { font-weight: 700; color: #111827; }
+    .chat-md p { margin: 0 0 .9rem; }
+    .chat-md strong { font-weight: 700; color: var(--neutral-900); }
     .chat-md em { font-style: italic; }
-
     .chat-md h1, .chat-md h2, .chat-md h3, .chat-md h4 {
-        font-weight: 700; color: #A8101A; line-height: 1.4;
-        margin: 1.25rem 0 0.5rem;
+        font-weight: 700; color: var(--neutral-900); line-height: 1.4;
+        margin: 1.4rem 0 .5rem;
     }
-    .chat-md h1 { font-size: 1.1rem; }
-    .chat-md h2 { font-size: 1.05rem; }
-    .chat-md h3 { font-size: 0.98rem; }
-    .chat-md h4 { font-size: 0.92rem; }
-
-    .chat-md ul, .chat-md ol { margin: 0 0 1rem; padding-left: 0; list-style-position: inside; }
+    .chat-md h1 { font-size: 1.15rem; }
+    .chat-md h2 { font-size: 1.08rem; }
+    .chat-md h3 { font-size: 1rem; }
+    .chat-md h4 { font-size: .95rem; }
+    .chat-md ul, .chat-md ol { margin: 0 0 .9rem; padding-left: 1.5rem; list-style-position: outside; }
     .chat-md ul { list-style-type: disc; }
     .chat-md ol { list-style-type: decimal; }
-    .chat-md li { margin: 0.1rem 0; }
-    .chat-md li::marker { color: inherit; font-weight: 400; }
-    .chat-md li > ul, .chat-md li > ol { padding-left: 1.5rem; }
-    .chat-md li > p { margin: 0 0 0.35rem; }
-    .chat-md li > ul, .chat-md li > ol { margin: 0.2rem 0 0.2rem; }
+    .chat-md li { margin: 0 0 .5rem; }
+    .chat-md li::marker { color: var(--neutral-600); }
+    .chat-md li > p { margin: 0; }
+    .chat-md li > ul, .chat-md li > ol { margin: .35rem 0 0; padding-left: 1.5rem; }
     .chat-md ul ul { list-style: circle; }
-
     .chat-md a {
-        color: #A8101A; font-weight: 500;
+        color: var(--red-700); font-weight: 500;
         text-decoration: underline; text-underline-offset: 3px;
-        text-decoration-color: #FFC4C7;
+        text-decoration-color: rgba(168, 17, 28, .35);
+        transition: text-decoration-color .15s ease;
     }
-    .chat-md a:hover { text-decoration-color: #A8101A; }
-
-    .chat-md hr { border: 0; border-top: 1px solid #F3E4E5; margin: 1rem 0; }
+    .chat-md a:hover { text-decoration-color: var(--red-700); }
+    .chat-md hr { border: 0; border-top: 1px solid var(--neutral-200); margin: 1rem 0; }
     .chat-md blockquote {
-        margin: 0.75rem 0; padding: 0.4rem 0.9rem;
-        border-left: 3px solid #FFC4C7; background: #FFF3F3;
-        color: #4B5563; border-radius: 0 0.5rem 0.5rem 0;
+        margin: .75rem 0; padding: .45rem .9rem;
+        border-left: 3px solid var(--neutral-200); background: #F9FAFB;
+        color: var(--neutral-600); border-radius: 0 .5rem .5rem 0;
     }
     .chat-md code {
-        background: #FFF3F3; color: #870D16; padding: 0.1rem 0.35rem;
-        border-radius: 0.3rem; font-size: 0.85em;
+        background: var(--red-50); color: var(--red-900); padding: .1rem .35rem;
+        border-radius: .3rem; font-size: .88em;
     }
     .chat-md pre {
-        background: #F9FAFB; border: 1px solid #E5E7EB; border-radius: 0.5rem;
-        padding: 0.75rem; overflow-x: auto; margin: 0.75rem 0;
+        background: #F9FAFB; border: 1px solid var(--neutral-200); border-radius: .5rem;
+        padding: .75rem; overflow-x: auto; margin: .75rem 0;
     }
     .chat-md pre code { background: transparent; padding: 0; color: inherit; }
-
     .chat-md table {
         display: block; overflow-x: auto; width: 100%;
-        border-collapse: collapse; margin: 0.75rem 0; font-size: 0.85em;
+        border-collapse: collapse; margin: .75rem 0; font-size: .9em;
     }
-    .chat-md th, .chat-md td { border: 1px solid #E5E7EB; padding: 0.45rem 0.7rem; text-align: left; vertical-align: top; }
-    .chat-md th { background: #FFF3F3; color: #870D16; font-weight: 600; }
+    .chat-md th, .chat-md td { border: 1px solid var(--neutral-200); padding: .45rem .7rem; text-align: left; vertical-align: top; }
+    .chat-md th { background: #F9FAFB; color: var(--neutral-900); font-weight: 600; }
 
-    /* ===== TAMPILAN AWAL CHAT BARU (sapaan + kotak input di tengah) ===== */
+    /* ===== KOTAK INPUT (diam: border abu, aktif: border merah + focus ring lembut) ===== */
     #welcome[hidden] { display: none; }
     #chat-area.is-empty { display: flex; flex-direction: column; }
     #chat-area.is-empty #messages-container { margin-top: auto; margin-bottom: auto; width: 100%; padding-bottom: 5rem; }
-    #chat-form.hero-form {
-        flex-direction: column; align-items: stretch;
-        border-radius: 24px; padding: 14px 14px 12px;
-        box-shadow: 0 10px 34px rgba(168, 16, 26, .12);
+    #chat-form {
+        background: var(--white);
+        border: 1px solid var(--neutral-200);
+        border-radius: 16px;
+        box-shadow: 0 1px 2px rgba(31, 35, 40, .04), 0 6px 20px -6px rgba(31, 35, 40, .10);
+        transition: border-color .18s ease, box-shadow .18s ease;
     }
+    #chat-form:focus-within {
+        border-color: var(--red-500);
+        box-shadow: 0 0 0 4px rgba(215, 38, 61, .12), 0 6px 20px -6px rgba(31, 35, 40, .10);
+    }
+    #chat-form.hero-form { flex-direction: column; align-items: stretch; padding: 14px 14px 12px; }
     #chat-form.hero-form #message-input { flex: 0 0 auto; min-height: 76px; max-height: 220px; padding: 6px 8px; }
     #chat-form.hero-form #form-actions { align-self: flex-end; }
-    #chat-form.hero-form #send-button, #chat-form.hero-form #mic-button { width: 44px; height: 44px; }
+    #send-button, #mic-button { width: 44px; height: 44px; border-radius: 12px; }
+    #send-button {
+        background: var(--red-700); color: #fff;
+        transition: background-color .15s ease, transform .1s ease, opacity .15s ease;
+    }
+    #send-button:hover:not(:disabled) { background: var(--red-500); }
+    #send-button:active:not(:disabled) { transform: scale(.95); }
+    #send-button:disabled { opacity: .45; cursor: not-allowed; }
 
     /* ===== INPUT SUARA ===== */
     #mic-button {
-        width: 50px; height: 50px; flex-shrink: 0; border-radius: 12px;
-        display: grid; place-items: center; color: #C8161F;
+        flex-shrink: 0; display: grid; place-items: center; color: var(--red-700);
         transition: background-color .15s ease, color .15s ease, transform .1s ease;
     }
-    #mic-button:hover { background: #FFE1E2; }
+    #mic-button:hover { background: var(--red-100); }
     #mic-button:active { transform: scale(.95); }
-    #mic-button.listening { background: #C8161F; color: #fff; animation: micPulse 1.4s infinite; }
+    #mic-button.listening { background: var(--red-700); color: #fff; animation: micPulse 1.4s infinite; }
     @keyframes micPulse {
-        0%   { box-shadow: 0 0 0 0 rgba(200, 22, 31, .45); }
-        70%  { box-shadow: 0 0 0 12px rgba(200, 22, 31, 0); }
-        100% { box-shadow: 0 0 0 0 rgba(200, 22, 31, 0); }
+        0%   { box-shadow: 0 0 0 0 rgba(215, 38, 61, .45); }
+        70%  { box-shadow: 0 0 0 12px rgba(215, 38, 61, 0); }
+        100% { box-shadow: 0 0 0 0 rgba(215, 38, 61, 0); }
     }
-    @media (prefers-reduced-motion: reduce) { #mic-button.listening { animation: none; } }
     #voice-toast {
         position: fixed; left: 50%; bottom: 110px; transform: translateX(-50%); z-index: 60;
-        max-width: min(92vw, 460px); background: #5E0A10; color: #fff; font-size: 15px;
+        max-width: min(92vw, 460px); background: var(--neutral-900); color: #fff; font-size: 15px;
         padding: 10px 16px; border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.2);
     }
 
@@ -149,101 +172,129 @@
     @media (hover: none) { .msg-actions { opacity: 1; } }
     .act-btn {
         display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px;
-        color: #9CA3AF; transition: color .15s ease, background-color .15s ease;
+        color: var(--neutral-600); transition: color .15s ease, background-color .15s ease;
     }
-    .act-btn:hover { color: #A8101A; background: #FFE1E2; }
-    .act-btn.done { color: #15803D; }
+    .act-btn:hover { color: var(--red-700); background: var(--red-100); }
+    .act-btn.done { color: var(--success); }
     .act-btn:disabled { opacity: .4; cursor: not-allowed; }
     .edit-box textarea { field-sizing: content; min-height: 3rem; max-height: 16rem; }
+
+    /* ===== CHIP HALAMAN REFERENSI ===== */
+    .page-chip {
+        display: inline-grid; place-items: center; min-width: 30px; height: 28px; padding: 0 9px;
+        border-radius: 9999px; border: 1px solid #F0A9AF; background: #fff;
+        color: var(--red-600); font-size: 13px; font-weight: 600; line-height: 1;
+        transition: background-color .15s ease, border-color .15s ease, color .15s ease, transform .1s ease;
+    }
+    .page-chip:hover { background: var(--red-100); border-color: var(--red-600); }
+    .page-chip:active { transform: scale(.95); }
+    .page-chip.is-current { background: var(--red-600); border-color: var(--red-600); color: #fff; }
+
+    /* ===== TOMBOL "↓" MELAYANG ===== */
+    #scroll-down { transition: opacity .18s ease, transform .18s var(--ease); }
+    #scroll-down[data-show="false"] { opacity: 0; transform: translateY(8px); pointer-events: none; }
+
+    /* ===== PANEL DOKUMEN PDF ===== */
+    #pdf-viewer { transition: transform .2s var(--ease), visibility .2s; }
+    #pdf-viewer[aria-hidden="true"] { transform: translateX(100%); visibility: hidden; }
+    #pdf-backdrop { transition: opacity .2s ease; }
+    #pdf-backdrop[data-show="false"] { opacity: 0; pointer-events: none; }
+    #pdf-page::-webkit-outer-spin-button, #pdf-page::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+    #pdf-page { -moz-appearance: textfield; }
 
     /* Layar kecil: kotak input & sapaan lebih ringkas */
     @media (max-width: 639px) {
         #chat-form.hero-form #message-input { min-height: 64px; }
-        #mic-button, #send-button { width: 44px !important; height: 44px !important; }
         #message-input { font-size: 16px !important; }
         #chat-area.is-empty #messages-container { padding-bottom: 2rem; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+        .typing-dot, #mic-button.listening, #doc-preview, .pv-skeleton, .msg-in { animation: none; }
+        .pv-img, #pdf-viewer, #pdf-backdrop, #scroll-down { transition: none; }
     }
 @endverbatim
 </style>
 @endpush
 
-{{-- HEADER: judul + panel batasan (dev.md §8.4) --}}
+{{-- HEADER: ikon + judul + subjudul --}}
 @section('header')
-    <div class="hidden sm:grid w-[50px] h-[50px] rounded-xl bg-white text-brand-700 place-items-center shadow-sm shrink-0">
-        @include('layouts.partials.icon', ['name' => 'chat', 'class' => 'h-6 w-6'])
+    <div class="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-white text-tk-600 grid place-items-center shadow-sm shrink-0" aria-hidden="true">
+        @include('layouts.partials.icon', ['name' => 'chat', 'class' => 'h-5 w-5 sm:h-6 sm:w-6'])
     </div>
     <div class="min-w-0 flex-1">
-        <h1 class="text-[19px] sm:text-[22px] font-bold leading-tight tracking-tight truncate">Asisten Akreditasi Prodi</h1>
-        <p class="text-[13px] sm:text-[15px] text-brand-100 truncate">Tanya jawab seputar isi dokumen standar akreditasi</p>
+        <h1 class="text-[17px] sm:text-[19px] font-semibold leading-tight tracking-tight text-white truncate">Asisten Akreditasi Prodi</h1>
+        <p class="text-[13px] sm:text-sm text-white/85 truncate">Tanya jawab seputar isi dokumen standar akreditasi</p>
     </div>
-    <button type="button" id="info-toggle" aria-expanded="false" aria-controls="info-panel"
-            class="shrink-0 flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-sm font-medium hover:bg-white/10 border border-white/20">
-        @include('layouts.partials.icon', ['name' => 'info', 'class' => 'h-5 w-5'])
-        <span class="hidden md:inline">Cakupan</span>
-    </button>
 @endsection
 
-{{-- Riwayat chat: tampil di sidebar, tepat di bawah menu "Tanya Asisten AI" --}}
+{{-- Riwayat chat: tampil di sidebar di bawah menu "Tanya Asisten AI", mengisi sisa tinggi sampai area profil --}}
 @section('sidebar_extra')
-    <div class="mt-1 mb-1 ml-[22px] pl-3 border-l border-white/15">
-        <button type="button" id="new-chat" class="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg hover:bg-white/10 text-[14.5px] text-left transition-colors">
-            @include('layouts.partials.icon', ['name' => 'plus', 'class' => 'h-4 w-4 shrink-0'])
-            Buat baru
-        </button>
-        <button type="button" id="search-toggle" class="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg hover:bg-white/10 text-[14.5px] text-left transition-colors">
-            @include('layouts.partials.icon', ['name' => 'search', 'class' => 'h-4 w-4 shrink-0'])
-            Cari riwayat
-        </button>
-        <div id="search-box" class="hidden px-1 pt-1">
-            <input id="search-input" type="search" placeholder="Cari riwayat chat..." autocomplete="off" class="w-full bg-white/10 placeholder:text-gray-300 text-[15px] text-white rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-white/30">
+    <div id="history-panel" class="flex-1 min-h-[160px] flex flex-col pt-3">
+        <div class="flex items-center gap-2 shrink-0">
+            <button type="button" id="new-chat"
+                    class="flex-1 flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg bg-white text-tk-700 text-[14.5px] font-semibold shadow-sm hover:bg-tk-100 active:scale-[.98] transition duration-150">
+                @include('layouts.partials.icon', ['name' => 'plus', 'class' => 'h-4 w-4 shrink-0'])
+                Buat baru
+            </button>
+            <button type="button" id="search-toggle" title="Cari riwayat" aria-label="Cari riwayat" aria-expanded="false" aria-controls="search-box"
+                    class="shrink-0 p-2.5 rounded-lg text-white hover:bg-white/[.10] transition-colors duration-150">
+                @include('layouts.partials.icon', ['name' => 'search', 'class' => 'h-5 w-5'])
+            </button>
         </div>
-        <p class="mt-3 px-3 text-xs font-semibold uppercase tracking-wide text-white/60">Riwayat chat</p>
-        <div id="history-list" class="mt-1 max-h-[40vh] overflow-y-auto overscroll-contain space-y-0.5"></div>
+        <div id="search-box" class="hidden pt-2 shrink-0">
+            <input id="search-input" type="search" placeholder="Cari riwayat chat..." autocomplete="off" aria-label="Cari riwayat chat"
+                   class="w-full bg-white/10 placeholder:text-white/85 text-[15px] text-white rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-white/40 transition">
+        </div>
+        <div id="history-list" class="flex-1 min-h-0 overflow-y-auto overscroll-contain mt-3 -mr-2 pr-1" aria-label="Riwayat chat"></div>
     </div>
 @endsection
 
 @section('content')
-    @php $asisten = config('siakred.asisten'); @endphp
-    <div id="info-panel" hidden class="shrink-0 bg-brand-50 border-b border-brand-100 text-[14px] sm:text-[15px] text-gray-700">
-        <div class="max-w-[960px] mx-auto px-4 sm:px-6 py-3">
-            <ul class="list-disc pl-5 space-y-1">
-                <li>Mengacu pada <strong>{{ $asisten['jumlah_dokumen'] }} dokumen standar</strong> yang terindeks ({{ $asisten['versi_standar'] }}).</li>
-                <li>Dokumen mengacu Permendikbud 3/2020 dan Renstra 2019&ndash;2023, jadi jawaban perlu diverifikasi terhadap regulasi yang berlaku saat ini.</li>
-                <li>Asisten menjawab pertanyaan seputar <strong>isi dokumen standar</strong>, bukan data capaian prodi.</li>
-            </ul>
-        </div>
-    </div>
+    @php
+        $pengguna  = auth()->user();
+        $peranNama = $pengguna?->roles->pluck('nama')->first();
+        $sapaan    = trim((string) ($pengguna->name ?? '')) ?: ($peranNama ?: 'Bapak/Ibu');
+    @endphp
 
-@verbatim
+    <div class="relative flex-1 min-h-0 flex flex-col">
     <!-- CHAT AREA -->
     <main id="chat-area" class="flex-1 overflow-y-auto">
-        <div class="max-w-[960px] mx-auto px-4 sm:px-5 py-6 sm:py-8 space-y-6" id="messages-container">
+        <div class="max-w-[860px] mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6" id="messages-container">
 
             <!-- Sapaan awal (chat baru): kotak input dipindah ke sini lewat JS -->
             <div id="welcome" class="w-full flex flex-col items-center text-center">
-                <div class="flex flex-col sm:flex-row items-center justify-center gap-3">
-                    <div class="w-11 h-11 shrink-0 rounded-full bg-brand-600 text-white grid place-items-center">
-                        <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M8 10h.01M12 10h.01M16 10h.01M21 12c0 4.418-4.03 8-9 8-1.05 0-2.06-.16-3-.46L3 21l1.5-4.5A7.94 7.94 0 013 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/></svg>
-                    </div>
-                    <h2 class="text-[30px] md:text-[38px] font-semibold tracking-tight text-gray-800 leading-tight">Selamat datang, Bapak/Ibu Dosen </h2>
+                <div class="w-12 h-12 rounded-2xl bg-tk-700 text-white grid place-items-center shadow-sm" aria-hidden="true">
+                    @include('layouts.partials.icon', ['name' => 'chat', 'class' => 'h-6 w-6'])
                 </div>
-                <p class="mt-3 text-[16px] md:text-[17px] text-gray-500 max-w-[560px]">Silakan ajukan pertanyaan seputar dokumen, indikator, atau standar akreditasi.</p>
+                <h2 class="mt-4 text-[26px] md:text-[34px] font-semibold tracking-tight text-neutral-900 leading-tight break-words max-w-full">Selamat datang, {{ $sapaan }}</h2>
+                @if ($peranNama && $peranNama !== $sapaan)
+                    <span class="mt-2 inline-flex items-center rounded-full bg-tk-100 text-tk-700 text-[13px] font-semibold px-3 py-1">{{ $peranNama }}</span>
+                @endif
+                <p class="mt-3 text-[16px] md:text-[17px] text-neutral-600 max-w-[560px]">Silakan ajukan pertanyaan seputar dokumen, indikator, atau standar akreditasi.</p>
                 <div id="hero-slot" class="w-full max-w-[720px] mt-8 text-left"></div>
             </div>
 
         </div>
     </main>
 
+    <!-- Tombol "↓" melayang: muncul saat pengguna menggulir ke atas -->
+    <button type="button" id="scroll-down" data-show="false" aria-label="Gulir ke pesan terbaru" title="Ke pesan terbaru"
+            class="absolute left-1/2 -translate-x-1/2 bottom-4 z-10 w-10 h-10 rounded-full bg-white border border-neutral-200 text-neutral-900 shadow-[0_4px_14px_rgba(31,35,40,0.14)] grid place-items-center hover:border-tk-500 hover:text-tk-700">
+        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 5v14m0 0l-6-6m6 6l6-6"/></svg>
+    </button>
+    </div>
+
+@verbatim
     <!-- INPUT AREA -->
-    <footer id="input-footer" class="shrink-0 px-3 sm:px-4 pb-3 sm:pb-4 pt-3">
-        <div id="footer-inner" class="max-w-[960px] mx-auto">
-            <form id="chat-form" class="flex items-end gap-2 bg-white border border-brand-200 rounded-[22px] p-[10px] shadow-[0_6px_24px_rgba(168,16,26,0.10)] transition focus-within:border-brand-600 focus-within:ring-4 focus-within:ring-brand-100">
+    <footer id="input-footer" class="shrink-0 px-3 sm:px-4 pb-3 sm:pb-4 pt-2">
+        <div id="footer-inner" class="max-w-[860px] mx-auto">
+            <form id="chat-form" class="flex items-end gap-2 p-2">
                 <textarea
                     id="message-input"
                     rows="1"
                     maxlength="2000"
                     placeholder="Tulis pertanyaan seputar akreditasi di sini..."
-                    class="flex-1 resize-none max-h-40 bg-transparent px-4 py-3 text-[18px] placeholder:text-gray-400 focus:outline-none"
+                    class="flex-1 resize-none max-h-40 bg-transparent px-3 py-2.5 text-[17px] text-neutral-900 placeholder:text-gray-400 focus:outline-none"
                 ></textarea>
                 <div id="form-actions" class="flex items-center gap-1.5 shrink-0">
                 <button
@@ -261,53 +312,104 @@
                     type="submit"
                     id="send-button"
                     aria-label="Kirim pesan"
-                    class="w-[50px] h-[50px] shrink-0 bg-brand-600 hover:bg-brand-700 active:scale-95 disabled:bg-brand-200 disabled:cursor-not-allowed text-white rounded-xl grid place-items-center transition"
+                    class="shrink-0 grid place-items-center"
                 >
-                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M6 12L3.269 3.126A59.768 59.768 0 0121.485 12 59.77 59.77 0 013.27 20.876L5.999 12zm0 0h7.5"/>
                     </svg>
                 </button>
                 </div>
             </form>
-            <p id="footer-caption" class="text-sm text-gray-400 mt-3 text-center">Chatbot Asisten Akreditasi Sistem Informasi</p>
+            <p id="footer-caption" class="text-[13px] text-neutral-600 mt-2.5 text-center">Jawaban dihasilkan AI dari dokumen standar akreditasi, periksa kembali rujukannya.</p>
         </div>
     </footer>
-    </div><!-- /konten -->
 
     <div id="voice-toast" class="hidden" role="status" aria-live="polite"></div>
 
-    <!-- KOTAK PRATINJAU DOKUMEN (muncul saat kursor diarahkan ke link referensi) -->
-    <div id="doc-preview" class="hidden fixed z-50 pointer-events-none bg-white border border-brand-100 rounded-2xl overflow-hidden" style="width:320px">
-        <!-- Kepala: nama dokumen + jumlah halaman -->
-        <div class="flex items-center gap-2 px-3 py-2 bg-gradient-to-r from-brand-700 to-brand-500 text-white">
+    <!-- KOTAK PRATINJAU DOKUMEN (muncul saat kursor diarahkan ke referensi) -->
+    <div id="doc-preview" class="hidden fixed z-50 pointer-events-none bg-white border border-neutral-200 rounded-2xl overflow-hidden" style="width:320px">
+        <div class="flex items-center gap-2 px-3 py-2 bg-tk-600 text-white">
             <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 shrink-0 opacity-90" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
             <span id="doc-preview-title" class="flex-1 min-w-0 truncate text-xs font-semibold tracking-wide">Dokumen</span>
             <span id="doc-preview-count" class="shrink-0 text-[10px] font-semibold bg-white/20 rounded-full px-2 py-0.5"></span>
         </div>
-        <!-- Isi: gambar halaman -->
-        <div class="p-2 bg-gradient-to-b from-brand-50/60 to-white">
+        <div class="p-2 bg-tk-50">
             <div id="doc-preview-grid" class="hidden grid gap-2"></div>
             <img id="doc-preview-img" alt="Pratinjau halaman dokumen" class="w-full min-h-[120px] object-contain rounded-lg border border-gray-200 bg-gray-50 pv-page">
-            <p id="doc-preview-msg" class="hidden text-xs text-gray-500 py-6 px-2 text-center">Pratinjau tidak tersedia. Klik link untuk membuka dokumen.</p>
+            <p id="doc-preview-msg" class="hidden text-xs text-neutral-600 py-6 px-2 text-center">Pratinjau tidak tersedia. Klik untuk membuka dokumen.</p>
         </div>
-        <!-- Kaki: daftar halaman -->
-        <p id="doc-preview-cap" class="text-[11px] text-gray-500 text-center py-1.5 px-2 border-t border-gray-100 bg-gray-50/80"></p>
+        <p id="doc-preview-cap" class="text-[11px] text-neutral-600 text-center py-1.5 px-2 border-t border-gray-100 bg-gray-50/80"></p>
+    </div>
+@endverbatim
+
+    <!-- MENU ⋯ RIWAYAT (Ganti nama / Hapus) -->
+    <div id="history-menu" role="menu" class="hidden fixed z-[70] w-44 bg-white rounded-xl border border-neutral-200 shadow-[0_10px_30px_rgba(31,35,40,0.18)] py-1 text-[14px] text-neutral-900">
+        <button type="button" role="menuitem" data-act="rename" class="w-full flex items-center gap-2.5 px-3 py-2 text-left hover:bg-gray-100 transition-colors duration-150">
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-neutral-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
+            Ganti nama
+        </button>
+        <button type="button" role="menuitem" data-act="delete" class="w-full flex items-center gap-2.5 px-3 py-2 text-left text-tk-700 hover:bg-tk-50 transition-colors duration-150">
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6M1 7h22M9 7V4a1 1 0 011-1h4a1 1 0 011 1v3"/></svg>
+            Hapus
+        </button>
     </div>
 
-@endverbatim
+    <!-- PANEL DOKUMEN PDF: dibuka dari chip halaman referensi, langsung ke halaman yang dipilih -->
+    <div id="pdf-backdrop" data-show="false" class="fixed inset-0 z-[55] bg-neutral-900/40"></div>
+    <aside id="pdf-viewer" role="dialog" aria-modal="true" aria-labelledby="pdf-title" aria-hidden="true"
+           class="fixed inset-y-0 right-0 z-[60] w-full sm:w-[min(680px,94vw)] bg-white border-l border-neutral-200 shadow-2xl flex flex-col">
+        <div class="flex items-center gap-3 px-4 py-3 border-b border-neutral-200 shrink-0">
+            <div class="w-9 h-9 rounded-lg bg-tk-100 text-tk-600 grid place-items-center shrink-0" aria-hidden="true">
+                @include('layouts.partials.icon', ['name' => 'document'])
+            </div>
+            <div class="min-w-0 flex-1">
+                <p id="pdf-title" class="font-semibold text-neutral-900 truncate">Dokumen</p>
+                <p id="pdf-sub" class="text-[13px] text-neutral-600">Memuat dokumen…</p>
+            </div>
+            <a id="pdf-newtab" href="#" target="_blank" rel="noopener noreferrer" title="Buka di tab baru" aria-label="Buka di tab baru"
+               class="shrink-0 p-2 rounded-lg text-neutral-600 hover:bg-gray-100 hover:text-neutral-900 transition-colors duration-150">
+                @include('layouts.partials.icon', ['name' => 'external'])
+            </a>
+            <button type="button" id="pdf-close" title="Tutup (Esc)" aria-label="Tutup panel dokumen"
+                    class="shrink-0 p-2 rounded-lg text-neutral-600 hover:bg-gray-100 hover:text-neutral-900 transition-colors duration-150">
+                @include('layouts.partials.icon', ['name' => 'close'])
+            </button>
+        </div>
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5 border-b border-neutral-200 shrink-0">
+            <div class="flex items-center gap-1">
+                <button type="button" id="pdf-prev" aria-label="Halaman sebelumnya" class="p-1.5 rounded-lg text-neutral-900 hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed transition-colors duration-150">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
+                </button>
+                <label class="flex items-center gap-1.5 text-[14px] text-neutral-600">
+                    <span>Hlm.</span>
+                    <input id="pdf-page" type="number" min="1" inputmode="numeric" aria-label="Nomor halaman"
+                           class="w-14 text-center rounded-lg border border-neutral-200 px-1.5 py-1 text-neutral-900 focus:outline-none focus:border-tk-500 focus:ring-4 focus:ring-tk-500/15 transition">
+                    <span id="pdf-total">/ –</span>
+                </label>
+                <button type="button" id="pdf-next" aria-label="Halaman berikutnya" class="p-1.5 rounded-lg text-neutral-900 hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed transition-colors duration-150">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+                </button>
+            </div>
+            <div id="pdf-refs" class="flex flex-wrap items-center gap-1.5 sm:ml-auto"></div>
+        </div>
+        <div id="pdf-body" class="flex-1 min-h-0 overflow-auto bg-[#ECEEF1] p-3 sm:p-4">
+            <div id="pdf-loading" class="pv-skeleton mx-auto rounded-lg border border-neutral-200 w-full max-w-[600px]" style="aspect-ratio:1/1.414"></div>
+            <canvas id="pdf-canvas" class="hidden mx-auto bg-white rounded shadow-[0_1px_3px_rgba(0,0,0,0.12),0_8px_24px_-8px_rgba(0,0,0,0.18)]"></canvas>
+            <div id="pdf-error" class="hidden mx-auto max-w-[460px] mt-10 bg-warn-bg border-l-4 border-warn rounded-r-xl px-4 py-3 text-[15px] text-neutral-900">
+                <p class="font-semibold">⚠️ Dokumen tidak dapat dimuat di panel.</p>
+                <p class="mt-1 text-neutral-600">Coba buka dokumen di tab baru.</p>
+                <a id="pdf-error-link" href="#" target="_blank" rel="noopener noreferrer" class="mt-2 inline-flex items-center gap-1.5 font-semibold text-warn hover:underline">
+                    Buka di tab baru @include('layouts.partials.icon', ['name' => 'external', 'class' => 'h-4 w-4'])
+                </a>
+            </div>
+        </div>
+    </aside>
 @endsection
 
 @push('scripts')
 <script>
-    // Tombol "Cakupan" di header: buka/tutup panel batasan
-    (function () {
-        const btn = document.getElementById('info-toggle');
-        const panel = document.getElementById('info-panel');
-        btn.addEventListener('click', function () {
-            panel.hidden = !panel.hidden;
-            btn.setAttribute('aria-expanded', panel.hidden ? 'false' : 'true');
-        });
-    })();
+    // Rating Likert di bawah jawaban (Uji Validitas Pengguna): hanya Kaprodi & Tim Akreditasi
+    window.SIAKRED_CHAT = { bolehMenilai: @json($bolehMenilai), urlRating: @json(route('chat.rating')) };
 </script>
 @verbatim
 <script>
@@ -341,11 +443,37 @@
     const searchBox = document.getElementById('search-box');
     const searchInput = document.getElementById('search-input');
 
-    const AVATAR = '<div class="w-10 h-10 shrink-0 rounded-full bg-brand-600 text-white grid place-items-center"><svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M8 10h.01M12 10h.01M16 10h.01M21 12c0 4.418-4.03 8-9 8-1.05 0-2.06-.16-3-.46L3 21l1.5-4.5A7.94 7.94 0 013 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/></svg></div>';
+    const AVATAR = '<div class="w-9 h-9 shrink-0 mt-0.5 rounded-full bg-tk-700 text-white grid place-items-center shadow-sm" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" class="h-[18px] w-[18px]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M8 10h.01M12 10h.01M16 10h.01M21 12c0 4.418-4.03 8-9 8-1.05 0-2.06-.16-3-.46L3 21l1.5-4.5A7.94 7.94 0 013 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/></svg></div>';
+    const ERROR_TITLE = 'Maaf, sistem sedang mengalami gangguan.';
 
-    function scrollToBottom() {
-        chatArea.scrollTop = chatArea.scrollHeight;
+    // ===== AUTO-SCROLL + TOMBOL "↓" MELAYANG =====
+    const scrollDownBtn = document.getElementById('scroll-down');
+    let bulkRender = false;   // true saat menggambar ulang seluruh percakapan (tanpa animasi)
+    function distanceFromBottom() {
+        return chatArea.scrollHeight - chatArea.scrollTop - chatArea.clientHeight;
     }
+    function isNearBottom() { return distanceFromBottom() < 160; }
+    function updateScrollButton() {
+        const show = !chatArea.classList.contains('is-empty') && distanceFromBottom() > 240;
+        scrollDownBtn.dataset.show = show ? 'true' : 'false';
+    }
+    function scrollToBottom(smooth) {
+        chatArea.scrollTo({ top: chatArea.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
+        updateScrollButton();
+    }
+    // Jawaban baru: bila lebih tinggi dari layar, tampilkan dari awal jawabannya
+    // (supaya bisa langsung dibaca); bila pendek, gulir ke paling bawah.
+    function revealMessage(el) {
+        const top = el.offsetTop - 16;
+        if (el.offsetHeight > chatArea.clientHeight * 0.8) {
+            chatArea.scrollTo({ top: top, behavior: 'smooth' });
+        } else {
+            scrollToBottom(true);
+        }
+        setTimeout(updateScrollButton, 350);
+    }
+    chatArea.addEventListener('scroll', updateScrollButton, { passive: true });
+    scrollDownBtn.addEventListener('click', function () { scrollToBottom(true); });
 
     // ===== RENDER MARKDOWN (BARU) =====
     // Semua link hasil Markdown dibuka di tab baru
@@ -364,41 +492,40 @@
         return text.replace(/\n+(?:#{1,6}\s*)?\**\s*(?:Sumber|Referensi)\s*:?\s*\**\s*\n[\s\S]*$/i, '').trim();
     }
 
-    // Kalau n8n menulis "Referensi" + link Google Drive langsung di dalam teks jawaban
-    // (backend tidak mengenali sumbernya), ubah bagian itu jadi chip Referensi.
+    // Ubah bagian "Referensi" di jawaban n8n (tautan Markdown ke Google Drive)
+    // menjadi kartu Referensi. Satu kartu per file, halaman digabung.
     function extractDriveRefs(text) {
         const m = text.match(/\n+(?:#{1,6}\s*)?\**\s*(?:Sumber|Referensi)\s*:?\s*\**\s*\n([\s\S]*)$/i);
         if (!m) return null;
         const sources = [];
-        let cur = { label: '', pages: [] };
+        const byId = {};
         m[1].split('\n').forEach(function (raw) {
-            const url = raw.match(/https?:\/\/drive\.google\.com\/file\/d\/([\w-]+)[^\s)\]>]*/i);
-            let line = raw.replace(/https?:\/\/\S+/g, ' ')
-                          .replace(/\[([^\]]*)\]\(\s*\)/g, '$1')
-                          .replace(/[*_`>#\[\]()-]+(?=\s|$)/g, ' ')
-                          .trim().replace(/^[-*+\s\[]+/, '');
-            if (line.length > 2) {
-                const pm = line.match(/(?:hlm|halaman|hal)\.?\s*:?\s*(\d+(?:\s*[,&]\s*\d+)*)/i);
-                cur = {
-                    label: line.replace(/\s*[\(,].*$/, '').replace(/\.pdf$/i, '')
-                               .replace(/^\d+(?:[_\s]\d+)*[_\s]+/, '').replace(/_/g, ' ').trim(),
-                    pages: pm ? pm[1].split(/\D+/).filter(Boolean).map(Number) : []
-                };
-            }
-            if (url) {
-                const pages = cur.pages.length ? cur.pages : [1];
-                sources.push({
-                    label: cur.label || 'Dokumen',
-                    page: pages.join(', '),
-                    pages: pages,
-                    fileId: url[1],
-                    url: 'https://drive.google.com/file/d/' + url[1] + '/view#page=' + pages[0],
-                    fallback: 'https://drive.google.com/thumbnail?id=' + url[1] + '&sz=w600'
-                });
-                cur = { label: '', pages: [] };
-            }
+            const line = raw.trim();
+            if (!line) return;
+            const url = line.match(/https?:\/\/drive\.google\.com\/file\/d\/([\w-]+)[^\s)\]>]*/i);
+            if (!url) return;
+            // Label: isi [ ... ] pada tautan Markdown, atau teks sebelum URL
+            const lm = line.match(/\[([^\]]+)\]\(/);
+            let label = lm ? lm[1] : line.slice(0, url.index);
+            label = label.replace(/^\s*(?:\d+[.)]|[-*+])\s*/, '')   // nomor "1." atau bullet
+                         .replace(/(^|[\s(\[])=+/g, '$1')            // buang "=" sisa metadata n8n
+                         .replace(/[\[\]*_`]/g, ' ').replace(/\s+/g, ' ').trim();
+            const pm = label.match(/(?:hlm|halaman|hal)\.?\s*:?\s*(\d+(?:\s*(?:,|&|dan|-)\s*\d+)*)/i);
+            const pages = pm ? pm[1].split(/\D+/).filter(Boolean).map(Number) : [1];
+            label = label.replace(/\s*[\(,].*$/, '').replace(/\.pdf$/i, '')
+                         .replace(/^\d+(?:[._\s]\d+)*[._\s]+(?=[A-Za-z])/, '').replace(/_/g, ' ').trim();
+            const id = url[1];
+            if (byId[id]) { byId[id].pages = byId[id].pages.concat(pages); return; }
+            byId[id] = { label: label || 'Dokumen', pages: pages, fileId: id };
+            sources.push(byId[id]);
         });
         if (!sources.length) return null;
+        sources.forEach(function (s) {
+            s.pages = Array.from(new Set(s.pages)).sort(function (a, b) { return a - b; });
+            s.page = s.pages.join(', ');
+            s.url = 'https://drive.google.com/file/d/' + s.fileId + '/view#page=' + s.pages[0];
+            s.fallback = 'https://drive.google.com/thumbnail?id=' + s.fileId + '&sz=w600';
+        });
         return { text: text.slice(0, m.index).trim(), sources: sources };
     }
 
@@ -414,7 +541,9 @@
             const id = idm[1];
             let pages = s.pages ? s.pages.slice() : String(s.page).split(/\D+/).filter(Boolean).map(Number);
             if (!s.pages && s.doc) {
-                const name = s.doc.replace(/[^A-Za-z0-9]+/g, '[_\\s]+');
+                // Sama dengan cariRujukanTerdaftar() di backend: "_", spasi, "-" setara;
+                // "-" atau ")" di akhir nama (mis. "Kemahasiswaan-", "Infokom (1)") opsional
+                const name = s.doc.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, '').replace(/[^A-Za-z0-9]+/g, '[^A-Za-z0-9]+') + '\\)?[-_\\s]*';
                 const re = new RegExp(name + '(?:\\.pdf)?[^()]*\\([^)]*?(?:Halaman|hlm\\.?)\\s*:?\\s*(\\d+(?:\\s*(?:,|&|dan|-)\\s*\\d+)*)', 'i');
                 const m = text.match(re);
                 if (m) pages = pages.concat(m[1].split(/\D+/).filter(Boolean).map(Number));
@@ -488,8 +617,136 @@
         copy:  'M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z',
         check: 'M5 13l4 4L19 7',
         edit:  'M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z',
-        retry: 'M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15'
+        retry: 'M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15',
+        star:  'M11.48 3.499a.562.562 0 011.04 0l2.125 5.111a.563.563 0 00.475.345l5.518.442c.499.04.701.663.321.988l-4.204 3.602a.563.563 0 00-.182.557l1.285 5.385a.562.562 0 01-.84.61l-4.725-2.885a.563.563 0 00-.586 0L6.982 20.54a.562.562 0 01-.84-.61l1.285-5.386a.562.562 0 00-.182-.557l-4.204-3.602a.563.563 0 01.321-.988l5.518-.442a.563.563 0 00.475-.345L11.48 3.5z'
     };
+
+    // ===== RATING LIKERT 1–5 (Uji Validitas Pengguna) =====
+    const KRITERIA_RATING = [
+        ['skor_relevansi', 'Jawaban relevan dengan pertanyaan saya'],
+        ['skor_kejelasan', 'Bahasa jawaban jelas dan mudah dipahami'],
+        ['skor_rujukan', 'Rujukan dokumen tepat dan membantu'],
+    ];
+    const LABEL_SKALA = ['', 'Sangat tidak setuju', 'Tidak setuju', 'Netral', 'Setuju', 'Sangat setuju'];
+
+    function buildRating(msg) {
+        const panel = document.createElement('div');
+        panel.hidden = true;
+        panel.className = 'mt-2 bg-white border border-neutral-200 rounded-2xl px-4 py-3 text-[15px] shadow-sm';
+        const nilai = Object.assign({}, msg.rating || {});
+
+        function ringkasan() {
+            panel.innerHTML = '';
+            const p = document.createElement('p');
+            p.className = 'text-sm text-neutral-600';
+            p.textContent = 'Terima kasih, penilaian tersimpan: relevansi ' + msg.rating.skor_relevansi
+                + ', kejelasan ' + msg.rating.skor_kejelasan + ', rujukan ' + msg.rating.skor_rujukan + ' (skala 1–5). ';
+            const ubah = document.createElement('button');
+            ubah.type = 'button';
+            ubah.className = 'text-tk-700 font-medium hover:underline';
+            ubah.textContent = 'Ubah';
+            ubah.addEventListener('click', formulir);
+            p.appendChild(ubah);
+            panel.appendChild(p);
+        }
+
+        function formulir() {
+            panel.innerHTML = '';
+            const judul = document.createElement('p');
+            judul.className = 'text-sm font-semibold text-tk-700 mb-2';
+            judul.textContent = 'Nilai jawaban ini (1 = sangat tidak setuju, 5 = sangat setuju)';
+            panel.appendChild(judul);
+
+            const kirim = document.createElement('button');
+            function cekLengkap() {
+                kirim.disabled = !KRITERIA_RATING.every(function (k) { return nilai[k[0]] >= 1; });
+            }
+
+            KRITERIA_RATING.forEach(function (k) {
+                const row = document.createElement('div');
+                row.className = 'flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-3 py-1.5';
+                row.setAttribute('role', 'radiogroup');
+                row.setAttribute('aria-label', k[1]);
+                const label = document.createElement('span');
+                label.className = 'sm:flex-1 text-sm text-neutral-900';
+                label.textContent = k[1];
+                row.appendChild(label);
+                const skala = document.createElement('div');
+                skala.className = 'flex gap-1';
+                for (let s = 1; s <= 5; s++) {
+                    const b = document.createElement('button');
+                    b.type = 'button';
+                    b.textContent = s;
+                    b.title = s + ' – ' + LABEL_SKALA[s];
+                    b.setAttribute('role', 'radio');
+                    b.dataset.s = s;
+                    skala.appendChild(b);
+                }
+                function warnai() {
+                    skala.querySelectorAll('button').forEach(function (b) {
+                        const aktif = Number(b.dataset.s) === nilai[k[0]];
+                        b.setAttribute('aria-checked', aktif ? 'true' : 'false');
+                        b.className = 'w-9 h-9 rounded-lg border text-sm font-semibold transition-colors '
+                            + (aktif ? 'bg-tk-700 border-tk-700 text-white' : 'border-gray-300 text-gray-600 hover:border-tk-500 hover:bg-tk-50');
+                    });
+                }
+                skala.addEventListener('click', function (e) {
+                    const b = e.target.closest('button');
+                    if (!b) return;
+                    nilai[k[0]] = Number(b.dataset.s);
+                    warnai();
+                    cekLengkap();
+                });
+                warnai();
+                row.appendChild(skala);
+                panel.appendChild(row);
+            });
+
+            const komentar = document.createElement('textarea');
+            komentar.rows = 2;
+            komentar.maxLength = 1000;
+            komentar.placeholder = 'Komentar (opsional)';
+            komentar.value = nilai.komentar || '';
+            komentar.className = 'mt-2 w-full resize-none border border-gray-300 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-tk-500 focus:ring-4 focus:ring-tk-500/15';
+            panel.appendChild(komentar);
+
+            const bawah = document.createElement('div');
+            bawah.className = 'mt-2 flex items-center justify-end gap-3';
+            const status = document.createElement('span');
+            status.className = 'text-xs text-tk-700';
+            status.setAttribute('role', 'status');
+            kirim.type = 'button';
+            kirim.textContent = 'Kirim penilaian';
+            kirim.className = 'px-4 py-2 rounded-lg text-sm font-semibold text-white bg-tk-700 hover:bg-tk-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors';
+            kirim.addEventListener('click', async function () {
+                kirim.disabled = true;
+                status.textContent = 'Menyimpan…';
+                try {
+                    const res = await fetch(SIAKRED_CHAT.urlRating, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrfToken },
+                        body: JSON.stringify(Object.assign({ chat_log_id: msg.logId }, nilai, { komentar: komentar.value.trim() || null })),
+                    });
+                    const data = await res.json().catch(function () { return {}; });
+                    if (!res.ok) throw new Error(data.message || 'Gagal menyimpan penilaian.');
+                    msg.rating = data.rating;
+                    Object.assign(nilai, data.rating);
+                    saveChats();
+                    ringkasan();
+                } catch (e) {
+                    status.textContent = e.message;
+                    cekLengkap();
+                }
+            });
+            bawah.appendChild(status);
+            bawah.appendChild(kirim);
+            panel.appendChild(bawah);
+            cekLengkap();
+        }
+
+        if (msg.rating) ringkasan(); else formulir();
+        return panel;
+    }
     function iconSvg(path) {
         return '<svg xmlns="http://www.w3.org/2000/svg" class="h-[18px] w-[18px]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="' + path + '"/></svg>';
     }
@@ -580,10 +837,10 @@
 
         wrapper.innerHTML = '';
         const box = document.createElement('div');
-        box.className = 'edit-box w-full max-w-[80%] bg-white border border-brand-200 rounded-2xl p-3 shadow-sm focus-within:border-brand-600 focus-within:ring-4 focus-within:ring-brand-100 transition';
+        box.className = 'edit-box w-full max-w-[85%] sm:max-w-[75%] bg-white border border-neutral-200 rounded-2xl p-3 shadow-sm focus-within:border-tk-500 focus-within:ring-4 focus-within:ring-tk-500/15 transition';
 
         const ta = document.createElement('textarea');
-        ta.className = 'w-full resize-none bg-transparent px-2 py-1 text-[18px] leading-[1.6] focus:outline-none';
+        ta.className = 'w-full resize-none bg-transparent px-2 py-1 text-[17px] leading-[1.6] text-neutral-900 focus:outline-none';
         ta.maxLength = 2000;
         ta.value = original;
 
@@ -598,7 +855,7 @@
         const save = document.createElement('button');
         save.type = 'button';
         save.textContent = 'Kirim';
-        save.className = 'px-4 py-2 rounded-lg text-[15px] font-semibold text-white bg-brand-600 hover:bg-brand-700 disabled:bg-brand-200 disabled:cursor-not-allowed transition-colors';
+        save.className = 'px-4 py-2 rounded-lg text-[15px] font-semibold text-white bg-tk-700 hover:bg-tk-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors';
 
         function submitEdit() {
             const v = ta.value.trim();
@@ -625,9 +882,9 @@
 
     function appendUserMessage(text, idx) {
         const wrapper = document.createElement('div');
-        wrapper.className = 'msg-row flex flex-col items-end';
+        wrapper.className = 'msg-row flex flex-col items-end' + (bulkRender ? '' : ' msg-in');
         wrapper.innerHTML = `
-            <div class="max-w-[80%] bg-brand-600 text-white rounded-2xl px-5 py-3 shadow-sm text-[18px] font-medium leading-[1.6] whitespace-pre-wrap"></div>
+            <div class="max-w-[85%] sm:max-w-[75%] bg-tk-900 text-white rounded-2xl rounded-br-[4px] shadow-[0_2px_8px_-2px_rgba(122,12,18,0.35)] selection:bg-white/30 px-4 sm:px-5 py-3 text-[17px] leading-[1.6] whitespace-pre-wrap break-words"></div>
         `;
         wrapper.firstElementChild.textContent = text;
 
@@ -643,21 +900,57 @@
 
         messagesContainer.appendChild(wrapper);
         updateEmptyState();
-        scrollToBottom();
+        if (!bulkRender) scrollToBottom(true);
+    }
+
+    // Pesan gangguan sistem: kartu kuning (bukan merah brand), border kiri tebal, ikon ⚠️
+    function appendErrorMessage(detail, idx) {
+        const wrapper = document.createElement('div');
+        wrapper.className = 'flex items-start gap-3 sm:gap-4' + (bulkRender ? '' : ' msg-in');
+        wrapper.innerHTML = AVATAR + `
+            <div class="msg-row min-w-0 w-full max-w-[720px]">
+                <div role="alert" class="bg-warn-bg border border-[#FDE68A] border-l-4 border-l-warn rounded-r-2xl rounded-l-md px-4 sm:px-5 py-3.5 flex items-start gap-3">
+                    <span class="text-xl leading-none mt-0.5" aria-hidden="true">⚠️</span>
+                    <div class="min-w-0 flex-1">
+                        <p class="font-semibold text-warn text-[16px]"></p>
+                        <p class="err-detail mt-0.5 text-[15px] text-neutral-600"></p>
+                        <button type="button" class="err-retry mt-2.5 inline-flex items-center gap-1.5 rounded-lg border border-[#FCD34D] bg-white px-3 py-1.5 text-[14px] font-semibold text-warn hover:bg-[#FEF3C7] transition-colors duration-150">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="${ICON.retry}"/></svg>
+                            Coba lagi
+                        </button>
+                    </div>
+                </div>
+            </div>
+        `;
+        wrapper.querySelector('p').textContent = ERROR_TITLE;
+        wrapper.querySelector('.err-detail').textContent = detail || 'Silakan coba beberapa saat lagi.';
+        wrapper.querySelector('.err-retry').addEventListener('click', function () { retryAi(idx); });
+        messagesContainer.appendChild(wrapper);
+        updateEmptyState();
+        if (!bulkRender) revealMessage(wrapper);
+    }
+
+    // Pesan gagal yang tersimpan sebelum ada penanda "error" (riwayat lama)
+    function isLegacyError(m) {
+        return /^Maaf, sistem sedang mengalami gangguan/i.test(String(m.text || ''))
+            || /^Terjadi gangguan koneksi/i.test(String(m.text || ''));
     }
 
     function appendAiMessage(text, sources, idx) {
-        let hasSources = Array.isArray(sources) && sources.length > 0;
-        if (!hasSources) {
-            const parsed = extractDriveRefs(text);
-            if (parsed) { text = parsed.text; sources = parsed.sources; hasSources = true; }
+        // Utamakan daftar Referensi dari jawaban n8n (tautannya dari metadata file_url).
+        // Daftar "sources" dari backend hanya cadangan jika jawaban tidak memuat Referensi.
+        const parsed = extractDriveRefs(text);
+        if (parsed) {
+            text = parsed.text;
+            sources = parsed.sources;
         }
+        const hasSources = Array.isArray(sources) && sources.length > 0;
         if (hasSources) sources = enrichSources(sources, text);
         const wrapper = document.createElement('div');
-        wrapper.className = 'flex items-start gap-4';
+        wrapper.className = 'flex items-start gap-3 sm:gap-4' + (bulkRender ? '' : ' msg-in');
         wrapper.innerHTML = AVATAR + `
-            <div class="msg-row min-w-0 max-w-[85%]">
-                <div class="bubble min-w-0 bg-white border border-gray-200/70 text-gray-800 rounded-[20px] px-5 py-4 shadow-sm text-[18px]">
+            <div class="msg-row min-w-0 w-full max-w-[720px]">
+                <div class="bubble min-w-0 bg-white border border-neutral-200 rounded-2xl rounded-tl-[4px] px-4 sm:px-6 py-4 sm:py-5 shadow-[0_1px_2px_rgba(31,35,40,0.04)] text-[16.5px]">
                     <div class="msg-text chat-md"></div>
                 </div>
             </div>
@@ -682,7 +975,7 @@
         }
 
         // Tombol aksi: salin + coba lagi
-        let copyPayload = cleanText;
+        let copyPayload = cleanText.replace(/\*\*(.+?)\*\*/g, '$1');
         if (hasSources) {
             copyPayload += '\n\nReferensi:\n' + sources.map(function (s) {
                 return '- ' + s.label + ', hlm. ' + s.page + ' (' + s.url + ')';
@@ -694,45 +987,105 @@
         actions.appendChild(actionBtn('Coba lagi', ICON.retry, function () { retryAi(idx); }));
         column.appendChild(actions);
 
+        // Rating Likert: hanya untuk jawaban sukses yang tercatat (punya logId)
+        const msg = typeof idx === 'number' ? (getChat(currentId) || { messages: [] }).messages[idx] : null;
+        if (window.SIAKRED_CHAT && SIAKRED_CHAT.bolehMenilai && msg && msg.logId) {
+            const panel = buildRating(msg);
+            actions.appendChild(actionBtn('Nilai jawaban', ICON.star, function () {
+                panel.hidden = !panel.hidden;
+                if (!panel.hidden) scrollToBottom();
+            }));
+            column.appendChild(panel);
+        }
+
         messagesContainer.appendChild(wrapper);
         updateEmptyState();
-        scrollToBottom();
+        if (!bulkRender) revealMessage(wrapper);
     }
 
     // ===== REFERENSI DOKUMEN + PRATINJAU SAAT HOVER =====
     const DOC_ICON = '<svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>';
 
+    // Referensi: satu kartu biru per dokumen. Nama dokumen = pratinjau semua halaman (hover),
+    // setiap nomor halaman = chip terpisah yang bisa diklik -> panel PDF langsung di halaman itu.
     function buildReferences(sources) {
         const box = document.createElement('div');
-        box.className = 'mt-4 pt-4 border-t border-gray-100';
+        box.className = 'mt-5 pt-4 border-t border-neutral-200';
 
         const title = document.createElement('p');
-        title.className = 'text-[15px] font-semibold text-brand-700 mb-2.5';
+        title.className = 'flex items-center gap-1.5 text-[13px] font-semibold uppercase tracking-wide text-neutral-600 mb-2.5';
         title.textContent = 'Referensi';
         box.appendChild(title);
 
         const list = document.createElement('div');
-        list.className = 'flex flex-wrap gap-2';
+        list.className = 'flex flex-col gap-2';
 
         sources.forEach(function (s) {
-            const a = document.createElement('a');
-            a.href = s.url;
-            a.target = '_blank';
-            a.rel = 'noopener noreferrer';
-            a.className = 'ref-link inline-flex items-center gap-2 bg-brand-50 border border-brand-100 hover:bg-brand-100 hover:border-brand-200 text-brand-800 rounded-full pl-3 pr-4 py-2 text-[15px] font-medium transition-colors no-underline';
-            a.dataset.preview = s.preview || '';
-            a.dataset.fallback = s.fallback || '';
-            a.dataset.page = s.page;
-            // pratinjau digambar langsung dari PDF untuk SEMUA halaman yang dirujuk
             const fid = s.fileId || ((String(s.url || '').match(/\/file\/d\/([\w-]+)/) || [])[1]);
+            const pgs = (s.pages && s.pages.length ? s.pages : String(s.page).split(/\D+/).filter(Boolean).map(Number));
+            const pages = pgs.length ? pgs : [1];
+
+            const card = document.createElement('div');
+            card.className = 'flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 bg-tk-100 border border-tk-200 rounded-xl px-3 py-2.5';
+
+            // Nama dokumen (klik = buka halaman pertama yang dirujuk)
+            const name = document.createElement(fid ? 'button' : 'a');
+            name.className = 'ref-link min-w-0 flex-1 flex items-center gap-2 text-left text-[15px] font-semibold text-tk-700 hover:underline underline-offset-2 [&>svg]:text-tk-600';
             if (fid) {
-                a.dataset.fileId = fid;
-                const pgs = (s.pages && s.pages.length ? s.pages : String(s.page).split(/\D+/).filter(Boolean).map(Number));
-                a.dataset.pages = pgs.join(', ');
+                name.type = 'button';
+                name.dataset.fileId = fid;
+                name.dataset.openPdf = String(pages[0]);
+            } else {
+                name.href = s.url;
+                name.target = '_blank';
+                name.rel = 'noopener noreferrer';
             }
-            a.insertAdjacentHTML('afterbegin', DOC_ICON);
-            a.appendChild(document.createTextNode(s.label + ', hlm. ' + s.page));
-            list.appendChild(a);
+            name.dataset.title = s.label;
+            name.dataset.preview = s.preview || '';
+            name.dataset.fallback = s.fallback || '';
+            name.dataset.page = s.page;
+            name.dataset.pages = pages.join(', ');
+            name.title = s.label;
+            name.insertAdjacentHTML('afterbegin', DOC_ICON);
+            const nameText = document.createElement('span');
+            nameText.className = 'min-w-0 truncate';
+            nameText.textContent = s.label;
+            name.appendChild(nameText);
+            card.appendChild(name);
+
+            // Chip nomor halaman
+            const chips = document.createElement('div');
+            chips.className = 'flex flex-wrap items-center gap-1.5 pl-6 sm:pl-0';
+            const lbl = document.createElement('span');
+            lbl.className = 'text-[13px] text-neutral-600 mr-0.5';
+            lbl.textContent = 'Hlm.';
+            chips.appendChild(lbl);
+            pages.forEach(function (p) {
+                const chip = document.createElement(fid ? 'button' : 'a');
+                chip.className = 'page-chip' + (fid ? ' ref-link' : '');
+                chip.textContent = p;
+                chip.title = 'Buka halaman ' + p;
+                chip.setAttribute('aria-label', 'Buka ' + s.label + ' halaman ' + p);
+                if (fid) {
+                    chip.type = 'button';
+                    chip.dataset.fileId = fid;
+                    chip.dataset.openPdf = String(p);
+                    chip.dataset.title = s.label;
+                    chip.dataset.page = String(p);
+                    chip.dataset.pages = String(p);
+                    chip.dataset.allPages = pages.join(', ');
+                    chip.dataset.fallback = s.fallback || '';
+                } else {
+                    // tanpa ID file (tidak bisa dirender di panel): buka tautan asli di tab baru
+                    chip.href = String(s.url || '').replace(/#.*$/, '') + '#page=' + p;
+                    chip.target = '_blank';
+                    chip.rel = 'noopener noreferrer';
+                }
+                chips.appendChild(chip);
+            });
+            name.dataset.allPages = pages.join(', ');
+            card.appendChild(chips);
+            list.appendChild(card);
         });
 
         box.appendChild(list);
@@ -749,6 +1102,7 @@
 
     // "1_5_Standar_Dosen_Tendik (2020), hlm. 7" -> "Standar Dosen Tendik"
     function docTitle(link) {
+        if (link.dataset.title) return link.dataset.title;
         let t = (link.textContent || '').replace(/\s*[\(,].*$/, '').trim();
         t = t.replace(/\.pdf$/i, '').replace(/^\d+(?:_\d+)*_/, '').replace(/_/g, ' ').trim();
         return t || 'Dokumen';
@@ -851,7 +1205,7 @@
 
                 // lencana nomor halaman di pojok kiri atas
                 const badge = document.createElement('span');
-                badge.className = 'absolute top-1.5 left-1.5 z-10 bg-brand-600 text-white text-[10px] font-bold leading-none px-1.5 py-1 rounded-full shadow';
+                badge.className = 'absolute top-1.5 left-1.5 z-10 bg-tk-600 text-white text-[10px] font-bold leading-none px-1.5 py-1 rounded-full shadow';
                 badge.textContent = 'Hlm. ' + pageNo;
 
                 cell.appendChild(holder);
@@ -957,10 +1311,16 @@
     // Gambar ulang seluruh percakapan dari data tersimpan
     function renderChat(c) {
         clearMessages();
-        c.messages.forEach(function (m, i) {
-            if (m.role === 'user') appendUserMessage(m.text, i);
-            else appendAiMessage(m.text, m.sources, i);
-        });
+        bulkRender = true;
+        try {
+            c.messages.forEach(function (m, i) {
+                if (m.role === 'user') appendUserMessage(m.text, i);
+                else if (m.error || isLegacyError(m)) appendErrorMessage(m.detail, i);
+                else appendAiMessage(m.text, m.sources, i);
+            });
+        } finally {
+            bulkRender = false;
+        }
         updateEmptyState();
         scrollToBottom();
     }
@@ -983,6 +1343,7 @@
             if (empty) heroSlot.appendChild(form);
             else footerInner.insertBefore(form, footerCaption);
         }
+        updateScrollButton();
     }
 
     // Tutup menu geser (layar kecil) lewat logika di layout
@@ -1016,7 +1377,21 @@
         if (id === currentId) newChat(); else renderHistory();
     }
 
+    // Kelompok waktu riwayat: Hari ini / Kemarin / 7 hari terakhir / Lebih lama
+    function historyGroup(ts) {
+        const d = new Date();
+        const today = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+        const DAY = 86400000;
+        if (ts >= today) return 'Hari ini';
+        if (ts >= today - DAY) return 'Kemarin';
+        if (ts >= today - 7 * DAY) return '7 hari terakhir';
+        return 'Lebih lama';
+    }
+
+    let renamingId = null;   // riwayat yang sedang diganti namanya (input tampil di sidebar)
+
     function renderHistory() {
+        closeHistoryMenu();
         const q = searchQuery.trim().toLowerCase();
         const list = chats.filter(function (c) {
             if (!q) return true;
@@ -1027,44 +1402,135 @@
         historyList.innerHTML = '';
         if (!list.length) {
             const p = document.createElement('p');
-            p.className = 'px-3 py-2 text-sm text-gray-400';
+            p.className = 'px-3 py-2 text-sm text-white';
             p.textContent = q ? 'Tidak ada hasil.' : 'Belum ada riwayat.';
             historyList.appendChild(p);
             return;
         }
 
+        let lastGroup = null;
         list.forEach(function (c) {
+            const group = historyGroup(c.updated || 0);
+            if (group !== lastGroup) {
+                lastGroup = group;
+                const h = document.createElement('p');
+                h.className = 'px-3 pt-3 pb-1 first:pt-0 text-[11px] font-semibold uppercase tracking-wider text-white';
+                h.textContent = group;
+                historyList.appendChild(h);
+            }
+
+            const active = c.id === currentId;
             const row = document.createElement('div');
-            row.className = 'group relative flex items-center rounded-lg transition-colors ' +
-                (c.id === currentId ? 'bg-white/15' : 'hover:bg-white/10');
+            row.className = 'hist-row relative flex items-center rounded-lg transition-colors duration-150 ' +
+                (active ? 'bg-white/[.12] text-white' : 'text-white hover:bg-white/[.10]');
+
+            if (renamingId === c.id) {
+                const inp = document.createElement('input');
+                inp.type = 'text';
+                inp.maxLength = 60;
+                inp.value = c.title;
+                inp.setAttribute('aria-label', 'Nama baru riwayat');
+                inp.className = 'w-full bg-white/10 text-white text-[14.5px] rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-white/50';
+                let done = false;
+                function finish(save) {
+                    if (done) return;
+                    done = true;
+                    const v = inp.value.replace(/\s+/g, ' ').trim();
+                    if (save && v && v !== c.title) { c.title = v.slice(0, 60); saveChats(); }
+                    renamingId = null;
+                    renderHistory();
+                }
+                inp.addEventListener('keydown', function (e) {
+                    if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+                    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); }
+                });
+                inp.addEventListener('blur', function () { finish(true); });
+                row.appendChild(inp);
+                historyList.appendChild(row);
+                setTimeout(function () { inp.focus(); inp.select(); }, 0);
+                return;
+            }
 
             const btn = document.createElement('button');
             btn.type = 'button';
-            btn.title = c.title;
-            btn.className = 'flex-1 min-w-0 text-left truncate px-3 py-2.5 text-[15px]';
+            btn.title = c.title;   // tooltip judul lengkap
+            btn.className = 'flex-1 min-w-0 text-left truncate pl-3 pr-9 py-2 text-[14.5px]';
             btn.textContent = c.title;
+            if (active) btn.setAttribute('aria-current', 'true');
             btn.addEventListener('click', function () { openChat(c.id); });
 
-            const del = document.createElement('button');
-            del.type = 'button';
-            del.setAttribute('aria-label', 'Hapus riwayat');
-            del.title = 'Hapus';
-            del.className = 'absolute right-1.5 p-1.5 rounded-md text-gray-300 hover:text-white hover:bg-white/15 opacity-0 group-hover:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity';
-            del.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6M1 7h22M9 7V4a1 1 0 011-1h4a1 1 0 011 1v3"/></svg>';
-            del.addEventListener('click', function (e) {
+            const more = document.createElement('button');
+            more.type = 'button';
+            more.setAttribute('aria-label', 'Opsi untuk ' + c.title);
+            more.setAttribute('aria-haspopup', 'menu');
+            more.setAttribute('aria-expanded', 'false');
+            more.title = 'Opsi';
+            more.className = 'hist-more absolute right-1 p-1.5 rounded-md text-white hover:bg-white/15 transition duration-150';
+            more.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>';
+            more.addEventListener('click', function (e) {
                 e.stopPropagation();
-                if (confirm('Hapus riwayat chat ini?')) deleteChat(c.id);
+                if (menuFor === c.id) closeHistoryMenu(); else openHistoryMenu(c.id, more);
             });
 
             row.appendChild(btn);
-            row.appendChild(del);
+            row.appendChild(more);
             historyList.appendChild(row);
         });
     }
 
+    // ===== MENU ⋯ RIWAYAT =====
+    const historyMenu = document.getElementById('history-menu');
+    let menuFor = null, menuAnchor = null;
+    function openHistoryMenu(id, anchor) {
+        closeHistoryMenu();
+        menuFor = id;
+        menuAnchor = anchor;
+        anchor.setAttribute('aria-expanded', 'true');
+        historyMenu.classList.remove('hidden');
+        const r = anchor.getBoundingClientRect();
+        const mh = historyMenu.offsetHeight, mw = historyMenu.offsetWidth;
+        let top = r.bottom + 4;
+        if (top + mh > window.innerHeight - 8) top = r.top - mh - 4;
+        historyMenu.style.top = Math.max(8, top) + 'px';
+        historyMenu.style.left = Math.max(8, Math.min(r.right - mw, window.innerWidth - mw - 8)) + 'px';
+        historyMenu.querySelector('button').focus();
+    }
+    function closeHistoryMenu() {
+        if (menuAnchor) menuAnchor.setAttribute('aria-expanded', 'false');
+        menuFor = null;
+        menuAnchor = null;
+        historyMenu.classList.add('hidden');
+    }
+    historyMenu.addEventListener('click', function (e) {
+        const b = e.target.closest('[data-act]');
+        if (!b || !menuFor) return;
+        const id = menuFor;
+        closeHistoryMenu();
+        if (b.dataset.act === 'rename') {
+            renamingId = id;
+            renderHistory();
+        } else if (b.dataset.act === 'delete') {
+            if (confirm('Hapus riwayat chat ini?')) deleteChat(id);
+        }
+    });
+    document.addEventListener('click', function (e) {
+        if (menuFor && !historyMenu.contains(e.target)) closeHistoryMenu();
+    });
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && menuFor) {
+            const a = menuAnchor;
+            closeHistoryMenu();
+            if (a) a.focus();
+        }
+    });
+    historyList.addEventListener('scroll', closeHistoryMenu, { passive: true });
+    window.addEventListener('resize', closeHistoryMenu);
+
     document.getElementById('new-chat').addEventListener('click', newChat);
-    document.getElementById('search-toggle').addEventListener('click', function () {
+    const searchToggle = document.getElementById('search-toggle');
+    searchToggle.addEventListener('click', function () {
         const hidden = searchBox.classList.toggle('hidden');
+        searchToggle.setAttribute('aria-expanded', hidden ? 'false' : 'true');
         if (hidden) { searchQuery = ''; searchInput.value = ''; renderHistory(); }
         else searchInput.focus();
     });
@@ -1165,17 +1631,20 @@
 
     function showTypingIndicator() {
         const wrapper = document.createElement('div');
-        wrapper.className = 'flex items-start gap-4';
+        wrapper.className = 'flex items-start gap-3 sm:gap-4 msg-in';
         wrapper.id = 'typing-indicator';
         wrapper.innerHTML = AVATAR + `
-            <div class="bg-white border border-gray-200/70 rounded-[20px] px-5 py-[18px] shadow-sm flex items-center gap-1.5">
-                <span class="typing-dot w-2 h-2 bg-brand-500 rounded-full inline-block"></span>
-                <span class="typing-dot w-2 h-2 bg-brand-500 rounded-full inline-block"></span>
-                <span class="typing-dot w-2 h-2 bg-brand-500 rounded-full inline-block"></span>
+            <div class="bg-white border border-neutral-200 rounded-2xl rounded-tl-[4px] px-5 py-4 shadow-[0_1px_2px_rgba(31,35,40,0.04)] flex items-center gap-3" role="status">
+                <span class="flex items-center gap-1.5" aria-hidden="true">
+                    <span class="typing-dot w-2 h-2 bg-tk-700 rounded-full inline-block"></span>
+                    <span class="typing-dot w-2 h-2 bg-tk-700 rounded-full inline-block"></span>
+                    <span class="typing-dot w-2 h-2 bg-tk-700 rounded-full inline-block"></span>
+                </span>
+                <span class="text-[14px] text-neutral-600">Asisten sedang menyusun jawaban…</span>
             </div>
         `;
         messagesContainer.appendChild(wrapper);
-        scrollToBottom();
+        scrollToBottom(true);
     }
 
     function removeTypingIndicator() {
@@ -1205,13 +1674,20 @@
 
             const data = await response.json();
             const reply = data.reply || 'Maaf, tidak ada respons dari asisten.';
-            const aiIdx = addToChat(convId, { role: 'ai', text: reply, sources: data.sources || [] });
+            // Backend hanya menyertakan "chat_log_id" pada jawaban sukses; tanpa itu = gangguan sistem
+            const isError = !response.ok || !Object.prototype.hasOwnProperty.call(data, 'chat_log_id');
+            const aiIdx = addToChat(convId, isError
+                ? { role: 'ai', text: reply, sources: [], logId: null, error: true }
+                : { role: 'ai', text: reply, sources: data.sources || [], logId: data.chat_log_id || null });
             removeTypingIndicator();
-            if (convId === currentId) appendAiMessage(reply, data.sources, aiIdx);
+            if (convId === currentId) {
+                if (isError) appendErrorMessage(null, aiIdx);
+                else appendAiMessage(reply, data.sources, aiIdx);
+            }
 
         } catch (error) {
             removeTypingIndicator();
-            if (convId === currentId) appendAiMessage('Terjadi gangguan koneksi. Silakan periksa jaringan Anda dan coba lagi.', [], null);
+            if (convId === currentId) appendErrorMessage('Koneksi terputus. Periksa jaringan Anda, lalu coba lagi.', null);
             console.error(error);
         } finally {
             busy = false;
@@ -1239,6 +1715,194 @@
             e.preventDefault();
             form.requestSubmit();
         }
+    });
+
+    // ===== PANEL DOKUMEN PDF (buka langsung di halaman yang dipilih) =====
+    const viewer = {
+        el: document.getElementById('pdf-viewer'),
+        backdrop: document.getElementById('pdf-backdrop'),
+        title: document.getElementById('pdf-title'),
+        sub: document.getElementById('pdf-sub'),
+        newTab: document.getElementById('pdf-newtab'),
+        prev: document.getElementById('pdf-prev'),
+        next: document.getElementById('pdf-next'),
+        pageInput: document.getElementById('pdf-page'),
+        total: document.getElementById('pdf-total'),
+        refs: document.getElementById('pdf-refs'),
+        body: document.getElementById('pdf-body'),
+        canvas: document.getElementById('pdf-canvas'),
+        loading: document.getElementById('pdf-loading'),
+        error: document.getElementById('pdf-error'),
+        errorLink: document.getElementById('pdf-error-link'),
+        fileId: null, page: 1, numPages: 0, refPages: [], task: null, lastFocus: null, token: 0,
+    };
+
+    // Tab baru -> halaman penampil sendiri (pdf.js) yang PASTI menuju halaman ?page=N.
+    // (Penampil PDF bawaan browser sering mengabaikan "#page=N", mis. Edge membuka posisi terakhir.)
+    function docUrl(fileId, page) {
+        const q = new URLSearchParams({ page: String(page) });
+        if (viewer.title.textContent) q.set('title', viewer.title.textContent);
+        if (viewer.refPages && viewer.refPages.length > 1) q.set('refs', viewer.refPages.join(','));
+        return '/asisten-ai/dokumen/' + encodeURIComponent(fileId) + '?' + q.toString();
+    }
+
+    function viewerSetState(state) {   // 'loading' | 'ready' | 'error'
+        viewer.loading.classList.toggle('hidden', state !== 'loading');
+        viewer.canvas.classList.toggle('hidden', state !== 'ready');
+        viewer.error.classList.toggle('hidden', state !== 'error');
+    }
+
+    function viewerUpdateChrome() {
+        const p = viewer.page, n = viewer.numPages;
+        viewer.pageInput.value = p;
+        viewer.pageInput.max = n || '';
+        viewer.total.textContent = '/ ' + (n || '–');
+        viewer.sub.textContent = n ? 'Halaman ' + p + ' dari ' + n : 'Memuat dokumen…';
+        viewer.prev.disabled = p <= 1;
+        viewer.next.disabled = !n || p >= n;
+        viewer.newTab.href = docUrl(viewer.fileId, p);
+        viewer.errorLink.href = docUrl(viewer.fileId, p);
+        viewer.refs.querySelectorAll('.page-chip').forEach(function (c) {
+            const cur = Number(c.dataset.p) === p;
+            c.classList.toggle('is-current', cur);
+            c.setAttribute('aria-pressed', cur ? 'true' : 'false');
+        });
+    }
+
+    async function viewerRender() {
+        const token = ++viewer.token;
+        viewerUpdateChrome();
+        if (!window.pdfjsLib) { viewerSetState('error'); return; }
+        if (viewer.canvas.classList.contains('hidden')) viewerSetState('loading');
+        try {
+            if (!pdfDocs[viewer.fileId]) pdfDocs[viewer.fileId] = pdfjsLib.getDocument('/api/chat/doc/' + viewer.fileId).promise;
+            const pdf = await pdfDocs[viewer.fileId];
+            if (token !== viewer.token) return;
+            viewer.numPages = pdf.numPages;
+            viewer.page = Math.min(Math.max(viewer.page, 1), pdf.numPages);
+            viewerUpdateChrome();
+
+            const pg = await pdf.getPage(viewer.page);
+            if (token !== viewer.token) return;
+            const base = pg.getViewport({ scale: 1 });
+            const cssW = Math.min(viewer.body.clientWidth - 40, 900);
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            const vp = pg.getViewport({ scale: (cssW / base.width) * dpr });
+
+            if (viewer.task) { try { viewer.task.cancel(); } catch (e) {} }
+            // gambar ke kanvas sementara agar halaman lama tidak berkedip saat berpindah
+            const off = document.createElement('canvas');
+            off.width = vp.width;
+            off.height = vp.height;
+            viewer.task = pg.render({ canvasContext: off.getContext('2d'), viewport: vp });
+            await viewer.task.promise;
+            if (token !== viewer.token) return;
+            viewer.canvas.width = off.width;
+            viewer.canvas.height = off.height;
+            viewer.canvas.style.width = cssW + 'px';
+            viewer.canvas.getContext('2d').drawImage(off, 0, 0);
+            viewerSetState('ready');
+            viewer.body.scrollTop = 0;
+        } catch (err) {
+            if (err && err.name === 'RenderingCancelledException') return;
+            console.warn('Panel PDF gagal:', err);
+            if (token !== viewer.token) return;
+            delete pdfDocs[viewer.fileId];   // izinkan dicoba ulang saat dibuka lagi
+            viewerSetState('error');
+        }
+    }
+
+    function viewerGo(page) {
+        if (!viewer.fileId) return;
+        const n = viewer.numPages || Infinity;
+        const p = Math.min(Math.max(parseInt(page, 10) || 1, 1), n);
+        if (p === viewer.page && !viewer.canvas.classList.contains('hidden')) { viewerUpdateChrome(); return; }
+        viewer.page = p;
+        viewerRender();
+    }
+
+    function openViewer(fileId, page, title, refPages) {
+        hidePreview();
+        const sameDoc = viewer.fileId === fileId;
+        viewer.fileId = fileId;
+        viewer.page = Math.max(1, parseInt(page, 10) || 1);
+        if (!sameDoc) {
+            viewer.numPages = 0;
+            viewerSetState('loading');
+        }
+        viewer.refPages = (refPages && refPages.length ? refPages : [viewer.page]);
+        viewer.title.textContent = title || 'Dokumen';
+        viewer.title.title = title || '';
+
+        // chip halaman yang dirujuk jawaban, untuk lompat cepat di dalam panel
+        viewer.refs.innerHTML = '';
+        if (viewer.refPages.length > 1) {
+            const lbl = document.createElement('span');
+            lbl.className = 'text-[13px] text-neutral-600 mr-0.5';
+            lbl.textContent = 'Dirujuk:';
+            viewer.refs.appendChild(lbl);
+            viewer.refPages.forEach(function (p) {
+                const b = document.createElement('button');
+                b.type = 'button';
+                b.className = 'page-chip';
+                b.dataset.p = p;
+                b.textContent = p;
+                b.title = 'Ke halaman ' + p;
+                b.addEventListener('click', function () { viewerGo(p); });
+                viewer.refs.appendChild(b);
+            });
+        }
+
+        if (viewer.el.getAttribute('aria-hidden') === 'true') {
+            viewer.lastFocus = document.activeElement;
+            viewer.el.setAttribute('aria-hidden', 'false');
+            viewer.backdrop.dataset.show = 'true';
+            setTimeout(function () { document.getElementById('pdf-close').focus(); }, 60);
+        }
+        viewerRender();
+    }
+
+    function closeViewer() {
+        if (viewer.el.getAttribute('aria-hidden') === 'true') return;
+        viewer.token++;
+        if (viewer.task) { try { viewer.task.cancel(); } catch (e) {} }
+        viewer.el.setAttribute('aria-hidden', 'true');
+        viewer.backdrop.dataset.show = 'false';
+        if (viewer.lastFocus && document.contains(viewer.lastFocus)) viewer.lastFocus.focus();
+    }
+
+    viewer.prev.addEventListener('click', function () { viewerGo(viewer.page - 1); });
+    viewer.next.addEventListener('click', function () { viewerGo(viewer.page + 1); });
+    viewer.pageInput.addEventListener('change', function () { viewerGo(viewer.pageInput.value); });
+    viewer.pageInput.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); viewerGo(viewer.pageInput.value); }
+    });
+    document.getElementById('pdf-close').addEventListener('click', closeViewer);
+    viewer.backdrop.addEventListener('click', closeViewer);
+    document.addEventListener('keydown', function (e) {
+        if (viewer.el.getAttribute('aria-hidden') === 'true') return;
+        if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); closeViewer(); }
+        else if (e.target === viewer.pageInput) return;
+        else if (e.key === 'ArrowLeft') viewerGo(viewer.page - 1);
+        else if (e.key === 'ArrowRight') viewerGo(viewer.page + 1);
+    }, true);
+    let viewerResizeTimer = null;
+    window.addEventListener('resize', function () {
+        if (viewer.el.getAttribute('aria-hidden') === 'true') return;
+        clearTimeout(viewerResizeTimer);
+        viewerResizeTimer = setTimeout(viewerRender, 200);
+    });
+
+    // Klik chip halaman / nama dokumen / link Drive di dalam jawaban -> panel PDF
+    messagesContainer.addEventListener('click', function (e) {
+        const el = e.target.closest('[data-open-pdf], a.ref-link[data-file-id]');
+        if (!el || !messagesContainer.contains(el)) return;
+        if (e.ctrlKey || e.metaKey || e.shiftKey || e.button === 1) return;   // biarkan buka tab baru
+        e.preventDefault();
+        const all = String(el.dataset.allPages || el.dataset.pages || el.dataset.page || '1')
+            .split(/\D+/).filter(Boolean).map(Number);
+        const page = el.dataset.openPdf || el.dataset.page || all[0] || 1;
+        openViewer(el.dataset.fileId, page, docTitle(el), Array.from(new Set(all)).sort(function (a, b) { return a - b; }));
     });
 
     // Pratinjau hanya untuk perangkat dengan mouse (di HP tidak ada hover)

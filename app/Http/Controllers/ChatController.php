@@ -2,16 +2,27 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\ChatLog;
+use App\Models\ChatRating;
+use App\Services\ChatbotService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
-
 class ChatController extends Controller
 {
-    public function index()
+    /** Peran yang diminta memberi rating Likert pada jawaban (Uji Validitas Pengguna). */
+    public const PERAN_PENILAI = ['kaprodi', 'tim_akreditasi'];
+
+    public function index(Request $request)
     {
-        return view('asisten-ai.index');
+        return view('asisten-ai.index', [
+            // Dokumen yang terdaftar (dan bisa dibuatkan tautan rujukan) di config/dokumen.php
+            'jumlahDokumen' => count(config('dokumen.drive', [])),
+            // Penilaian jawaban (rating Likert) disembunyikan untuk semua peran.
+            // Untuk menampilkannya lagi: $request->user()->hasRole(...self::PERAN_PENILAI)
+            'bolehMenilai'  => false,
+        ]);
     }
 
     public function queryPinecone()
@@ -32,64 +43,76 @@ class ChatController extends Controller
 
         return $response->json();
     }
-    public function sendMessage(Request $request)
+
+    public function sendMessage(Request $request, ChatbotService $chatbot)
     {
-        $pesanUser = $request->input('chatInput');
+        $hasil = $chatbot->tanya(
+            (string) $request->input('chatInput', ''),
+            $request->user()?->id,
+            $this->sessionIdN8n($request),
+        );
 
-        // Pesan default kalau terjadi kegagalan apapun
-        $fallbackMessage = 'Maaf, sistem sedang mengalami gangguan. Silakan coba beberapa saat lagi.';
+        $data = ['reply' => $hasil['reply']];
 
-        try {
-            // Tembak API n8n
-            $response = Http::timeout(30)->post(env('N8N_WEBHOOK_URL'), [
-                'chatInput' => $pesanUser,
-                'sessionId' => session()->getId(),
-            ]);
-
-            $rawBody = $response->body();
-
-            // Catat respons mentah ke log (untuk debugging developer, tidak tampil ke user)
-            Log::info('Respons mentah n8n: ' . $rawBody);
-
-            // Kalau n8n merespons dengan status error (4xx/5xx)
-            if ($response->failed()) {
-                Log::error('n8n merespons dengan status gagal: ' . $response->status() . ' | Body: ' . $rawBody);
-
-                return response()->json([
-                    'reply' => $fallbackMessage,
-                ], 200);
-            }
-
-            $jawabanN8n = json_decode($rawBody, true);
-            $replyText = $fallbackMessage;
-
-            if (is_array($jawabanN8n)) {
-                if (isset($jawabanN8n['output'])) {
-                    $replyText = $jawabanN8n['output'];
-                } elseif (isset($jawabanN8n[0]['output'])) {
-                    $replyText = $jawabanN8n[0]['output'];
-                } elseif (isset($jawabanN8n['text'])) {
-                    $replyText = $jawabanN8n['text'];
-                } else {
-                    // JSON valid tapi strukturnya tidak dikenali
-                    Log::warning('Struktur respons n8n tidak dikenali: ' . $rawBody);
-                }
-            } else {
-                // Bukan JSON sama sekali
-                Log::warning('Respons n8n bukan JSON valid: ' . $rawBody);
-            }
-
-            return response()->json([
-                'reply'   => $replyText,
-                'sources' => $this->extractSources($replyText),
-            ], 200);
-        } catch (\Exception $e) {
-            Log::error('Error Laravel saat menghubungi n8n: ' . $e->getMessage());
-
-            return response()->json([
-                'reply' => $fallbackMessage,
-            ], 200);
+        if ($hasil['status'] === ChatLog::STATUS_SUCCESS) {
+            $data['sources'] = $hasil['sources'];
+            // Dipakai widget rating Likert di bawah jawaban
+            $data['chat_log_id'] = $hasil['log']?->id;
         }
+
+        return response()->json($data, 200);
+    }
+
+    /**
+     * Session ID untuk memori percakapan di n8n: satu per percakapan di browser
+     * (sessionId "sess-<uuid>" dari halaman Asisten AI), sehingga percakapan yang
+     * berbeda tidak saling berbagi konteks.
+     *
+     * Diberi awalan ID pengguna supaya memori milik pengguna lain tidak bisa
+     * dibaca walaupun sessionId-nya diketahui. Bila kosong / formatnya tidak
+     * valid, kembali ke session Laravel (perilaku lama).
+     */
+    private function sessionIdN8n(Request $request): string
+    {
+        $dariBrowser = (string) $request->input('sessionId', '');
+        $sesi = preg_match('/^[A-Za-z0-9_-]{8,100}$/', $dariBrowser) ? $dariBrowser : session()->getId();
+
+        return 'u' . ($request->user()?->id ?? 0) . '-' . $sesi;
+    }
+
+    /**
+     * Simpan rating Likert (1–5) untuk satu jawaban. Hanya pemilik percakapan
+     * yang boleh menilai; menilai ulang akan memperbarui nilai sebelumnya.
+     */
+    public function rate(Request $request)
+    {
+        $data = $request->validate([
+            'chat_log_id'    => ['required', 'integer'],
+            'skor_relevansi' => ['required', 'integer', 'between:1,5'],
+            'skor_kejelasan' => ['required', 'integer', 'between:1,5'],
+            'skor_rujukan'   => ['required', 'integer', 'between:1,5'],
+            'komentar'       => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $log = ChatLog::where('id', $data['chat_log_id'])
+            ->where('user_id', $request->user()->id)
+            ->where('status', ChatLog::STATUS_SUCCESS)
+            ->firstOrFail();
+
+        $rating = ChatRating::updateOrCreate(
+            ['chat_log_id' => $log->id, 'user_id' => $request->user()->id],
+            [
+                'skor_relevansi' => $data['skor_relevansi'],
+                'skor_kejelasan' => $data['skor_kejelasan'],
+                'skor_rujukan'   => $data['skor_rujukan'],
+                'komentar'       => $data['komentar'] ?? null,
+            ],
+        );
+
+        return response()->json([
+            'ok'     => true,
+            'rating' => $rating->only(['skor_relevansi', 'skor_kejelasan', 'skor_rujukan', 'komentar']),
+        ]);
     }
 
     /**
@@ -149,57 +172,5 @@ class ChatController extends Controller
             'Content-Type'  => 'application/pdf',
             'Cache-Control' => 'public, max-age=86400',
         ]);
-    }
-
-    /**
-     * Cari rujukan dokumen di teks jawaban, misalnya:
-     *   1_7_Standar_Pengelolaan_Pembelajaran (tahun standar 2020, Halaman: 9)
-     * lalu ubah menjadi link Google Drive + gambar pratinjau.
-     * Link HANYA dibuat dari daftar di config/dokumen.php, bukan dari teks AI.
-     */
-    private function extractSources(string $text): array
-    {
-        $drive = config('dokumen.drive', []);
-        $pattern = '/\b([A-Za-z0-9]+(?:_[A-Za-z0-9]+)+)(?:\.pdf)?\s*\([^)]*?Halaman:?\s*(\d+)[^)]*\)/u';
-
-        if (!preg_match_all($pattern, $text, $matches, PREG_SET_ORDER)) {
-            return [];
-        }
-
-        $sources = [];
-
-        foreach ($matches as $m) {
-            $doc  = $m[1];
-            $page = (int) $m[2];
-
-            // Dokumen belum didaftarkan -> jangan dibuatkan link
-            if (!isset($drive[$doc]) || $page < 1) {
-                continue;
-            }
-
-            $key = $doc . '#' . $page;
-            if (isset($sources[$key])) {
-                continue; // hindari referensi dobel
-            }
-
-            $fileId = $drive[$doc];
-
-            // "1_7_Standar_Pengelolaan_Pembelajaran" -> "Standar Pengelolaan Pembelajaran"
-            $label = str_replace('_', ' ', preg_replace('/^\d+(?:_\d+)*_/', '', $doc));
-
-            $sources[$key] = [
-                'doc'      => $doc,
-                'label'    => $label,
-                'page'     => $page,
-                // Klik: buka dokumen di Google Drive pada halaman terkait
-                'url'      => "https://drive.google.com/file/d/{$fileId}/view#page={$page}",
-                // Hover: gambar halaman (hasil tools/render_previews.py)
-                'preview'  => asset("previews/{$doc}/p{$page}.jpg"),
-                // Cadangan kalau gambar halaman belum ada: thumbnail Drive (halaman 1)
-                'fallback' => "https://drive.google.com/thumbnail?id={$fileId}&sz=w600",
-            ];
-        }
-
-        return array_values($sources);
     }
 }

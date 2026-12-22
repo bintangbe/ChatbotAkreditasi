@@ -26,68 +26,41 @@ $SEMUA = [$ADM, $KPR, $TA, $GKM];
 
 return [
 
-    'menu' => [
-        // Halaman awal: isinya berbeda per peran (PageController::beranda)
-        ['label' => [$ADM => 'Status Sistem', $KPR => 'Dashboard', $TA => 'Beranda Kerja', $GKM => 'Antrean Verifikasi'],
-         'icon' => 'home', 'route' => 'dashboard', 'url' => '/', 'roles' => $SEMUA,
-         'badge_roles' => [$GKM => 'verifikasi']],
+         'menu' => [
+        // Halaman awal: hanya administrator (Status Sistem)
+        ['label' => 'Status Sistem', 'icon' => 'home', 'route' => 'dashboard', 'url' => '/', 'roles' => [$ADM]],
 
-        ['label' => 'Capaian Indikator', 'icon' => 'chart', 'children' => [
-            ['label' => 'Ringkasan per Standar', 'route' => 'capaian.index',     'url' => 'capaian',           'roles' => [$KPR, $TA, $GKM]],
-            ['label' => 'Detail Indikator',      'route' => 'capaian.indikator', 'url' => 'capaian/indikator', 'roles' => [$KPR, $TA, $GKM]],
+        // Disembunyikan dari menu SEMUA peran ('hide_for'). Halaman & route-nya tetap ada;
+        // untuk menampilkannya lagi, keluarkan peran dari 'hide_for' (mis. [$ADM]).
+        ['label' => 'Referensi Standar', 'icon' => 'book', 'hide_for' => $SEMUA, 'children' => [
+            ['label' => 'Daftar Standar',   'route' => 'referensi.standar',   'url' => 'referensi/standar',   'roles' => [$KPR, $TA, $GKM]],
+            ['label' => 'Daftar Indikator', 'route' => 'referensi.indikator', 'url' => 'referensi/indikator', 'roles' => [$KPR, $TA, $GKM]],
         ]],
 
-        ['label' => 'Persetujuan', 'icon' => 'check', 'route' => 'persetujuan.index', 'url' => 'persetujuan', 'roles' => [$KPR], 'badge' => 'persetujuan'],
-
-        ['label' => 'Temuan AMI', 'icon' => 'flag', 'children' => [
-            ['label' => 'Daftar Temuan',         'route' => 'ami.temuan', 'url' => 'ami/temuan', 'roles' => [$KPR, $GKM]],
-            ['label' => 'Pantau Tindak Lanjut',  'route' => 'ami.pantau', 'url' => 'ami/pantau', 'roles' => [$GKM]],
-        ]],
-
-        ['label' => 'Laporan',          'icon' => 'report', 'route' => 'laporan.index',  'url' => 'laporan',          'roles' => [$KPR]],
-        ['label' => 'Laporan Evaluasi', 'icon' => 'report', 'route' => 'laporan.evaluasi', 'url' => 'laporan/evaluasi', 'roles' => [$GKM]],
-
-        ['label' => 'Referensi Standar', 'icon' => 'book', 'children' => [
-            ['label' => 'Daftar Standar',   'route' => 'referensi.standar',   'url' => 'referensi/standar',   'roles' => [$ADM]],
-            ['label' => 'Daftar Indikator', 'route' => 'referensi.indikator', 'url' => 'referensi/indikator', 'roles' => [$ADM]],
-        ]],
-
-        ['label' => 'Master Data', 'icon' => 'database', 'children' => [
-            ['label' => 'Program Studi',            'route' => 'master.prodi',      'url' => 'master/program-studi',      'roles' => [$ADM, $KPR, $GKM]],
-            ['label' => 'Pegawai (Dosen & Tendik)', 'route' => 'master.pegawai',    'url' => 'master/pegawai',            'roles' => $SEMUA],
-            ['label' => 'Mahasiswa & Lulusan',      'route' => 'master.mahasiswa',  'url' => 'master/mahasiswa',          'roles' => $SEMUA],
-            ['label' => 'Kurikulum & Mata Kuliah',  'route' => 'master.kurikulum',  'url' => 'master/kurikulum',          'roles' => $SEMUA],
-            ['label' => 'Kerjasama & Mitra',        'route' => 'master.kerjasama',  'url' => 'master/kerjasama',          'roles' => $SEMUA],
-            ['label' => 'Kegiatan Mahasiswa',       'route' => 'master.kegiatan',   'url' => 'master/kegiatan-mahasiswa', 'roles' => $SEMUA],
-            ['label' => 'Penelitian & Luaran',      'route' => 'master.penelitian', 'url' => 'master/penelitian',         'roles' => $SEMUA],
-            ['label' => 'Sarana & Prasarana',       'route' => 'master.sarpras',    'url' => 'master/sarpras',            'roles' => $SEMUA],
-            ['label' => 'Survei Kepuasan',          'route' => 'master.survei',     'url' => 'master/survei',             'roles' => $SEMUA],
-            ['label' => 'Anggaran',                 'route' => 'master.anggaran',   'url' => 'master/anggaran',           'roles' => $SEMUA],
-            ['label' => 'Akreditasi & Sertifikasi', 'route' => 'master.akreditasi', 'url' => 'master/akreditasi',         'roles' => $SEMUA],
-            ['label' => 'Laporan PDDIKTI',          'route' => 'master.pddikti',    'url' => 'master/laporan-pddikti',    'roles' => $SEMUA],
-        ]],
-
-        ['label' => 'Dokumen Bukti',        'icon' => 'document', 'route' => 'dokumen.index',      'url' => 'dokumen',       'roles' => [$TA]],
-        ['label' => 'Tindak Lanjut Temuan', 'icon' => 'flag',     'route' => 'ami.tindak-lanjut',  'url' => 'tindak-lanjut', 'roles' => [$TA]],
-        ['label' => 'Import Data',          'icon' => 'upload',   'route' => 'import.index',       'url' => 'import',        'roles' => [$TA]],
-        ['label' => 'Log Aktivitas',        'icon' => 'clock',    'route' => 'log.index',          'url' => 'log-aktivitas', 'roles' => [$GKM]],
+        ['label' => 'Dokumen', 'icon' => 'document', 'route' => 'dokumen.index', 'url' => 'dokumen', 'roles' => [$ADM]],
+        // Log Chatbot disembunyikan dari menu administrator (route tetap aktif).
+        // Hapus 'hide_for' untuk menampilkannya lagi.
+        ['label' => 'Log Chatbot', 'icon' => 'report', 'route' => 'chat-log.index', 'url' => 'log-chatbot', 'roles' => [$ADM], 'hide_for' => [$ADM]],
+        // Pengujian Chatbot tampil di menu administrator (hasil Form UAT, uji akurasi & reliabilitas).
+        ['label' => 'Pengujian Chatbot', 'icon' => 'check', 'route' => 'pengujian.index', 'url' => 'pengujian', 'roles' => [$ADM]],
+        // Disembunyikan dari menu administrator. Route /log-aktivitas masih khusus administrator (peran:administrator),
+        // jadi belum ada peran lain yang diberi menu ini; tambahkan peran di 'roles' bila route-nya kelak dibuka.
+        ['label' => 'Log Aktivitas', 'icon' => 'clock',    'route' => 'log.index',     'url' => 'log-aktivitas', 'roles' => [$ADM], 'hide_for' => [$ADM]],
 
         ['label' => 'Pengaturan', 'icon' => 'cog', 'children' => [
-            ['label' => 'Periode',             'route' => 'pengaturan.periode',  'url' => 'pengaturan/periode',  'roles' => [$ADM]],
-            ['label' => 'Pengguna & Peran',    'route' => 'pengaturan.pengguna', 'url' => 'pengaturan/pengguna', 'roles' => [$ADM]],
-            ['label' => 'Mapping Perhitungan', 'route' => 'pengaturan.mapping',  'url' => 'pengaturan/mapping',  'roles' => [$ADM]],
-            ['label' => 'Integrasi',           'route' => 'pengaturan.integrasi', 'url' => 'pengaturan/integrasi', 'roles' => [$ADM]],
-            ['label' => 'Log Aktivitas',       'route' => 'log.index',           'url' => 'log-aktivitas',       'roles' => [$ADM]],
+            ['label' => 'Pengguna & Peran', 'route' => 'pengaturan.pengguna', 'url' => 'pengaturan/pengguna', 'roles' => [$ADM]],
         ]],
 
-        ['divider' => true],
-        ['label' => 'Tanya Asisten AI', 'icon' => 'chat', 'route' => 'asisten-ai', 'url' => 'asisten-ai', 'roles' => $SEMUA, 'special' => true],
+        // Tanya Asisten AI (beserta garis pemisahnya) disembunyikan dari menu administrator; peran lain tetap melihatnya.
+        // Hapus 'hide_for' untuk menampilkannya lagi.
+        ['divider' => true, 'hide_for' => [$ADM]],
+        ['label' => 'Tanya Asisten AI', 'icon' => 'chat', 'route' => 'asisten-ai', 'url' => 'asisten-ai', 'roles' => $SEMUA, 'special' => true, 'hide_for' => [$ADM]],
     ],
 
     // Halaman yang sudah punya tampilan sendiri (tidak dibuatkan route placeholder).
     'built' => [
         'dashboard', 'asisten-ai', 'referensi.standar', 'referensi.indikator', 'pengaturan.pengguna',
-        'master.prodi', 'master.pegawai', 'dokumen.index', 'log.index',
+        'dokumen.index', 'log.index', 'chat-log.index', 'pengujian.index',
     ],
 
     /*
@@ -96,14 +69,14 @@ return [
     | 'route' = nama route modul (detail: {route}.show); anak memakai 'induk'.
     */
     'entitas' => [
-        'program_studi'       => ['label' => 'Program Studi',          'model' => App\Models\ProgramStudi::class,       'route' => 'master.prodi'],
-        'pegawai'             => ['label' => 'Pegawai',                'model' => App\Models\Pegawai::class,            'route' => 'master.pegawai'],
+        'program_studi'       => ['label' => 'Program Studi',          'model' => App\Models\ProgramStudi::class],
+        'pegawai'             => ['label' => 'Pegawai',                'model' => App\Models\Pegawai::class],
         'pegawai_pendidikan'  => ['label' => 'Pendidikan pegawai',     'model' => App\Models\PegawaiPendidikan::class,  'induk' => ['pegawai', 'pegawai_id']],
         'pegawai_sertifikasi' => ['label' => 'Sertifikasi pegawai',    'model' => App\Models\PegawaiSertifikasi::class, 'induk' => ['pegawai', 'pegawai_id']],
         'pegawai_jabatan'     => ['label' => 'Jabatan pegawai',        'model' => App\Models\PegawaiJabatan::class,     'induk' => ['pegawai', 'pegawai_id']],
         'pegawai_rekognisi'   => ['label' => 'Rekognisi pegawai',      'model' => App\Models\PegawaiRekognisi::class,   'induk' => ['pegawai', 'pegawai_id']],
         'pegawai_penugasan'   => ['label' => 'Penugasan pegawai',      'model' => App\Models\PegawaiPenugasan::class,   'induk' => ['pegawai', 'pegawai_id']],
-        'dokumen_bukti'       => ['label' => 'Dokumen bukti',          'model' => App\Models\DokumenBukti::class],
+
         'standar'             => ['label' => 'Standar',                'model' => App\Models\Standar::class],
         'indikator'           => ['label' => 'Indikator',              'model' => App\Models\Indikator::class],
         'periode'             => ['label' => 'Periode',                'model' => App\Models\Periode::class],
@@ -112,7 +85,7 @@ return [
 
     // Panel batasan di halaman Asisten AI (dev.md §8.4)
     'asisten' => [
-        'jumlah_dokumen' => 10,
+        // Jumlah dokumen dihitung otomatis dari config/dokumen.php (lihat ChatController::index)
         'versi_standar'  => 'Standar 2020 Revisi 01',
     ],
 ];

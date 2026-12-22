@@ -34,7 +34,7 @@ return [
     // Urutan juga menentukan "peran utama" bila satu pengguna punya beberapa peran
     'daftar' => [
         'administrator'  => ['Administrator', 'Teknis & konfigurasi sistem'],
-        'kaprodi'        => ['Kepala Program Studi', 'Penetapan target & persetujuan final'],
+        'kaprodi'        => ['Ketua Program Studi', 'Penetapan target & persetujuan final'],
         'tim_gkm'        => ['Tim Gugus Kendali Mutu', 'Verifikasi capaian & audit mutu internal'],
         'tim_akreditasi' => ['Tim Akreditasi', 'Pengumpulan data, bukti, dan pengajuan capaian'],
     ],
