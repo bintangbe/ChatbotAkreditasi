@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\ChatLog;
 use App\Models\Document;
 use App\Models\TestRun;
+use App\Services\Chatbot\KlienPinecone;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Throwable;
@@ -17,7 +18,7 @@ class StatusSistem
     private const DETIK_KONEKSI  = 180; // 3 menit
     private const TIMEOUT_DETIK  = 5;
 
-    public function __construct(private GoogleDriveService $drive)
+    public function __construct(private GoogleDriveService $drive, private KlienPinecone $pinecone)
     {
     }
 
@@ -48,11 +49,12 @@ class StatusSistem
     }
 
     /**
-     * Cek ringan koneksi n8n & Google Drive, di-cache 3 menit.
-     * n8n dicek lewat endpoint /healthz, BUKAN webhook chat, supaya tidak
-     * menjalankan workflow LLM dan memakan kuota.
+     * Cek ringan semua layanan chatbot, di-cache 3 menit. Tidak ada yang menghasilkan
+     * token: Gemini lewat info model, OpenRouter lewat info kunci, Pinecone lewat
+     * describe_index_stats, Drive lewat metadata folder.
      *
-     * @return array{n8n: array{ok: bool, pesan: string}, drive: array{ok: bool, pesan: string}, dicek_pada: string}
+     * @return array{gemini: array, openrouter: array, pinecone: array, drive: array, dicek_pada: string}
+     *   setiap layanan: {ok: bool, pesan: string}; openrouter juga {kuota: ?array{used: int, limit: int, remaining: int}}
      */
     public function kesehatanKoneksi(bool $segarkan = false): array
     {
@@ -61,11 +63,21 @@ class StatusSistem
         }
 
         return Cache::remember(self::CACHE_KONEKSI, self::DETIK_KONEKSI, fn () => [
-            'n8n'        => $this->cekN8n(),
+            'gemini'     => $this->cekGemini(),
+            'openrouter' => $this->cekOpenRouter(),
+            'pinecone'   => $this->cekPinecone(),
             'drive'      => $this->cekDrive(),
             'dicek_pada' => now()->toIso8601String(),
         ]);
     }
+
+    /** Nama layanan untuk tampilan, urut seperti di kartu Status Sistem. */
+    public const LAYANAN = [
+        'gemini'     => 'Google Gemini',
+        'openrouter' => 'OpenRouter',
+        'pinecone'   => 'Pinecone',
+        'drive'      => 'Google Drive',
+    ];
 
     /**
      * Ringkasan chat_logs 7 hari terakhir.
@@ -123,23 +135,100 @@ class StatusSistem
         ];
     }
 
-    /** @return array{ok: bool, pesan: string} */
-    private function cekN8n(): array
+    /**
+     * Info model utama dan cadangan (GET models/{nama}): memastikan kunci sah dan
+     * model masih tersedia, tanpa memakai kuota pembuatan teks.
+     *
+     * @return array{ok: bool, pesan: string}
+     */
+    private function cekGemini(): array
     {
-        $url = $this->urlHealthN8n();
-        if (!$url) {
-            return ['ok' => false, 'pesan' => 'N8N_WEBHOOK_URL belum diisi'];
+        $kunci = trim((string) config('chatbot.penyedia.gemini.kunci'));
+        if ($kunci === '') {
+            return ['ok' => false, 'pesan' => 'GEMINI_API_KEY belum diisi'];
+        }
+
+        $hasil = [];
+        foreach (['utama', 'cadangan'] as $slot) {
+            $nama = config("chatbot.model.{$slot}.nama");
+            if (!$nama) {
+                continue;
+            }
+
+            try {
+                $res = Http::withHeaders(['x-goog-api-key' => $kunci])->timeout(self::TIMEOUT_DETIK)->acceptJson()
+                    ->get('https://generativelanguage.googleapis.com/v1beta/models/' . rawurlencode($nama));
+                $hasil[$nama] = $res->successful() ? null : 'HTTP ' . $res->status();
+            } catch (Throwable $e) {
+                $hasil[$nama] = 'tidak terjangkau';
+            }
+        }
+
+        if (!$hasil) {
+            return ['ok' => false, 'pesan' => 'Nama model Gemini belum diisi'];
+        }
+
+        $gagal = array_filter($hasil);
+        if ($gagal) {
+            return ['ok' => false, 'pesan' => implode(', ', array_map(fn ($m, $p) => "{$m}: {$p}", array_keys($gagal), $gagal))];
+        }
+
+        return ['ok' => true, 'pesan' => implode(' & ', array_keys($hasil)) . ' tersedia'];
+    }
+
+    /**
+     * Info kunci OpenRouter (GET /api/v1/key), termasuk sisa kuota harian model gratis.
+     *
+     * @return array{ok: bool, pesan: string, kuota: ?array{used: int, limit: int, remaining: int}}
+     */
+    private function cekOpenRouter(): array
+    {
+        $kunci = trim((string) config('chatbot.penyedia.openrouter.kunci'));
+        $model = config('chatbot.model.openrouter.nama');
+
+        if ($kunci === '') {
+            return ['ok' => false, 'pesan' => 'OPENROUTER_API_KEY belum diisi', 'kuota' => null];
         }
 
         try {
-            $res = Http::timeout(self::TIMEOUT_DETIK)->acceptJson()->get($url);
-
-            return $res->successful()
-                ? ['ok' => true, 'pesan' => 'Server n8n aktif']
-                : ['ok' => false, 'pesan' => 'HTTP ' . $res->status() . ' dari ' . $url];
+            $res = Http::withToken($kunci)->timeout(self::TIMEOUT_DETIK)->acceptJson()->get('https://openrouter.ai/api/v1/key');
         } catch (Throwable $e) {
-            return ['ok' => false, 'pesan' => 'Tidak terjangkau: ' . $this->ringkas($e->getMessage())];
+            return ['ok' => false, 'pesan' => 'Tidak terjangkau: ' . $this->ringkas($e->getMessage()), 'kuota' => null];
         }
+
+        if ($res->failed()) {
+            return ['ok' => false, 'pesan' => 'HTTP ' . $res->status() . ($res->status() === 401 ? ' (kunci ditolak)' : ''), 'kuota' => null];
+        }
+
+        $k = $res->json('data.free_model_daily_requests');
+        $kuota = is_array($k) && isset($k['limit'])
+            ? ['used' => (int) ($k['used'] ?? 0), 'limit' => (int) $k['limit'], 'remaining' => (int) ($k['remaining'] ?? 0)]
+            : null;
+
+        return [
+            'ok'    => (bool) $model,
+            'pesan' => ($model ? $model : 'CHATBOT_MODEL_OPENROUTER belum diisi')
+                . ($kuota ? " · kuota gratis hari ini {$kuota['remaining']}/{$kuota['limit']} tersisa" : ''),
+            'kuota' => $kuota,
+        ];
+    }
+
+    /** @return array{ok: bool, pesan: string} */
+    private function cekPinecone(): array
+    {
+        try {
+            $stat = $this->pinecone->statistik(self::TIMEOUT_DETIK);
+        } catch (Throwable $e) {
+            return ['ok' => false, 'pesan' => $this->ringkas($e->getMessage())];
+        }
+
+        $ns = $this->pinecone->namespace();
+        $jumlah = $stat['namespaces'][$ns] ?? 0;
+
+        // Namespace kosong = chatbot tidak punya bahan untuk menjawab
+        return $jumlah > 0
+            ? ['ok' => true, 'pesan' => number_format($jumlah, 0, ',', '.') . " vektor di namespace {$ns}"]
+            : ['ok' => false, 'pesan' => "Namespace {$ns} kosong: muat dokumen di halaman Dokumen"];
     }
 
     /** @return array{ok: bool, pesan: string} */
@@ -152,21 +241,6 @@ class StatusSistem
         } catch (Throwable $e) {
             return ['ok' => false, 'pesan' => $this->ringkas($e->getMessage())];
         }
-    }
-
-    /** N8N_HEALTH_URL bila diisi; selain itu {skema}://{host}:{port}/healthz dari URL webhook. */
-    private function urlHealthN8n(): ?string
-    {
-        if ($url = config('services.n8n.health_url')) {
-            return $url;
-        }
-
-        $p = parse_url((string) config('services.n8n.webhook_url'));
-        if (empty($p['scheme']) || empty($p['host'])) {
-            return null;
-        }
-
-        return $p['scheme'] . '://' . $p['host'] . (isset($p['port']) ? ':' . $p['port'] : '') . '/healthz';
     }
 
     private function ringkas(string $pesan): string

@@ -26,9 +26,9 @@ class KlienPinecone
     /**
      * @return array{dimension: int, totalVectorCount: int, namespaces: array<string, int>, metric: ?string}
      */
-    public function statistik(): array
+    public function statistik(?int $batasDetik = null): array
     {
-        $data = $this->periksa($this->http()->post($this->url('/describe_index_stats'), new \stdClass()))->json();
+        $data = $this->periksa($this->http(true, $batasDetik)->post($this->url('/describe_index_stats'), new \stdClass()))->json();
 
         $ns = [];
         foreach ($data['namespaces'] ?? [] as $nama => $isi) {
@@ -153,7 +153,7 @@ class KlienPinecone
         return $ns;
     }
 
-    private function http(bool $denganVersi = true): PendingRequest
+    private function http(bool $denganVersi = true, ?int $batasDetik = null): PendingRequest
     {
         $kunci = trim((string) config('chatbot.pinecone.kunci'));
         if ($kunci === '') {
@@ -167,8 +167,8 @@ class KlienPinecone
 
         return Http::withHeaders($header)
             ->acceptJson()
-            ->connectTimeout(10)
-            ->timeout((int) config('chatbot.pinecone.batas_waktu', 15));
+            ->connectTimeout(min(10, $batasDetik ?? 10))
+            ->timeout($batasDetik ?? (int) config('chatbot.pinecone.batas_waktu', 15));
     }
 
     private function host(): string
