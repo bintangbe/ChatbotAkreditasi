@@ -6,8 +6,8 @@ Acuan tugas: `docs/revisi/PROMPT_REVISI_TANPA_N8N_v2.md`. Kalau sesi terputus, b
 
 | Tahap | Status |
 |---|---|
-| 0. Amankan dan rencanakan | Selesai, menunggu jawaban di BERHENTI 1 |
-| 1. Cek semua layanan | Belum |
+| 0. Amankan dan rencanakan | Selesai (commit `64dcea6` di `main`, branch `revisi-tanpa-n8n`) |
+| 1. Cek semua layanan | Selesai, menunggu pilihan model OpenRouter di BERHENTI 2 |
 | 2. Tanya-jawab di Laravel | Belum |
 | 3. Pemuatan dokumen | Belum |
 | 4. Halaman Dokumen | Belum |
@@ -90,5 +90,33 @@ Acuan tugas: `docs/revisi/PROMPT_REVISI_TANPA_N8N_v2.md`. Kalau sesi terputus, b
 2. `documents`: `drive_md5`, `md5_dimuat`, `dimuat_pada`, `jumlah_potongan`, `galat_muat`. Tahap 3.
 3. `test_runs`: pilihan model (`mode_model`, nullable; kosong = "seperti pengguna") dan jeda antarsoal. Tahap 6.
 
+---
+
+## Tahap 1 (22 Desember 2026)
+
+Keputusan BERHENTI 1: cadangan MySQL dibuat pengguna, `.env` diisi, commit `64dcea6` di `main`
+(file SQLite `laravel` dikecualikan lewat `.gitignore`), lalu branch `revisi-tanpa-n8n`.
+
+### Dibuat
+- `config/chatbot.php`, `app/Services/Chatbot/{GagalLlm,KlienLlm,KlienEmbedding,KlienPinecone}.php`
+- `app/Console/Commands/ChatbotCek.php` (`chatbot:cek`, opsi `--openrouter=`, `--hanya-kandidat`, `--lewati-llm`)
+- `tests/Feature/Chatbot/KlienLayananTest.php` (14 tes, semua HTTP dipalsukan)
+- `.env.example`: kunci `GEMINI_*`, `OPENROUTER_*`, `CHATBOT_*`, `PINECONE_*`
+
+### Hasil `chatbot:cek` (nyata)
+- Pinecone: **dimensi 3072, metrik cosine**. Namespace bawaan (n8n) 255 vektor; `laravel-v1` belum ada.
+  255 vektor = 255 halaman, cocok dengan total halaman di spesifikasi.
+- Embedding `gemini-embedding-001` pada 3072 dimensi: OK (norma 1,0000). Karena dimensi penuh, normalisasi tidak mengubah apa pun.
+- `gemini-3.5-flash-lite` dan `gemini-3.1-flash-lite`: putaran tool OK. Keduanya mengirim
+  `tool_calls[].extra_content` (thought signature) dan putaran kedua diterima setelah pesan dikirim balik utuh.
+- OpenRouter: 488 model, 12 lolos saringan (`:free`, tools, bukan Google, konteks >= 64K).
+  - `nvidia/nemotron-3-ultra-550b-a55b:free`: OK
+  - `recursive/flint-v1.1:free`: OK (11,5 s)
+  - `z-ai/glm-5.3:free` dan `prime-intellect/intellect-4:free`: HTTP 429 "temporarily rate-limited upstream" dua kali (jeda 1 menit). Gangguan penyedia, bukan kunci.
+- Kunci OpenRouter: paket gratis, `free_model_daily_requests` limit **50 per hari**.
+
+### Tes
+`php artisan test`: 25 lulus, 1 gagal (`ExampleTest`, sama dengan patokan).
+
 ## Langkah berikutnya
-Menunggu jawaban BERHENTI 1: cadangan database, baris `.env`, izin commit di `main` lalu branch `revisi-tanpa-n8n`.
+Menunggu pengguna memilih model OpenRouter dan mengisi `CHATBOT_MODEL_OPENROUTER`. Lalu commit Tahap 1 dan mulai Tahap 2.
