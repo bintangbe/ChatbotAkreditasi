@@ -12,7 +12,7 @@ Acuan tugas: `docs/revisi/PROMPT_REVISI_TANPA_N8N_v2.md`. Kalau sesi terputus, b
 | 3. Pemuatan dokumen | Selesai |
 | 4. Halaman Dokumen | Selesai |
 | 5. Status Sistem dan Log Chatbot | Selesai |
-| 6. Perbandingan model | Belum |
+| 6. Perbandingan model | Selesai |
 | 7. Lepas n8n | Belum |
 | 8. Uji dan bahan buku | Belum |
 
@@ -207,5 +207,25 @@ Wajib dipastikan ulang sebelum BERHENTI 4.
 
 Masalah lain yang dicatat: tes menulis peringatan ke `storage/logs/laravel.log` (channel log tidak diatur khusus untuk testing). Tidak berbahaya.
 
+---
+
+## Tahap 6 (22 Desember 2026)
+
+- Migrasi `2026_12_22_120000_tambah_kolom_model_ke_test_runs` (semua nullable): `mesin`, `model_uji`, `jeda_detik`, `rencana_soal`, `catatan_henti`.
+  Sudah dijalankan di MySQL dengan `php artisan migrate`. Run lama (#5, #7, #8, #10) dibiarkan null dan tampil sebagai "n8n".
+- Tab Akurasi: pilihan model run ("Seperti pengguna (dengan cadangan)" atau satu model tanpa failover) dan jeda antarsoal (bawaan 15 detik,
+  0 s.d. 300). Jeda dihitung di browser, jadi tidak masuk waktu respons. Label run menyertakan model.
+- Kuota (HTTP 429): `askRun` mengembalikan `status: kuota` tanpa membuat `test_results`; percobaannya tetap ada di `chat_logs`.
+  Browser menunggu 60 detik lalu mencoba sekali lagi; kalau masih 429, run dihentikan dengan pesan jelas (`catatan_henti`) dan
+  muncul tombol "Lanjutkan" yang hanya mengirim soal yang belum terjawab (`TestRun::soalTersisa()`).
+- Tab baru "Perbandingan Model" (`PerbandinganModel`): model, penyedia, jumlah soal, gagal, percobaan terkena kuota, TP/FP/FN/TN,
+  precision, recall, F1 (dari `EvaluasiPengujian::akurasi`, sama dengan tab Akurasi), rata-rata waktu, token, panggilan,
+  perkiraan biaya per 1.000 pertanyaan (harga di `config/chatbot.php`, model `:free` = 0, model tanpa harga = "-").
+  Run belum selesai atau ada jawaban sukses yang belum dinilai ditandai "belum lengkap".
+- Dicek pada data asli (hanya baca): metrik keempat run lama sama persis dengan tab Akurasi (run #10: TP 15, FP 1, FN 4, F1 0,86).
+- Uji reliabilitas tetap memakai mode dengan cadangan dan jeda bawaan.
+- Tes: `PengujianModelTest` (11 tes). `php artisan test`: **97 lulus, 1 gagal** (`ExampleTest`, patokan).
+- Belum dicoba di browser oleh pengguna. Belum ada run nyata per model (belum diuji).
+
 ## Langkah berikutnya
-Tahap 6: perbandingan model di halaman Pengujian.
+Tahap 7 (lepas n8n), dimulai dengan BERHENTI 4.

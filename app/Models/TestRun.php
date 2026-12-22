@@ -18,6 +18,11 @@ class TestRun extends Model
         'versi_prompt',
         'dijalankan_oleh',
         'selesai_pada',
+        'mesin',
+        'model_uji',
+        'jeda_detik',
+        'rencana_soal',
+        'catatan_henti',
     ];
 
     protected function casts(): array
@@ -25,6 +30,8 @@ class TestRun extends Model
         return [
             'jumlah_rencana' => 'integer',
             'selesai_pada'   => 'datetime',
+            'jeda_detik'     => 'integer',
+            'rencana_soal'   => 'array',
         ];
     }
 
@@ -43,11 +50,41 @@ class TestRun extends Model
         return $this->belongsTo(User::class, 'dijalankan_oleh')->withTrashed();
     }
 
-    /** Label singkat untuk pilihan run, mis. "#3 · 27/11/2026 14:05 · prompt v1.0". */
+    /** Label singkat untuk pilihan run, mis. "#3 · 27/11/2026 14:05 · prompt v1.0 · gemini-3.1-flash-lite". */
     public function label(): string
     {
         return '#' . $this->id . ' · ' . $this->created_at?->format('d/m/Y H:i')
             . ($this->versi_prompt ? ' · prompt ' . $this->versi_prompt : '')
+            . ' · ' . $this->labelModel()
             . ($this->selesai_pada ? '' : ' · belum selesai');
+    }
+
+    /** "n8n" untuk run lama, nama model untuk run satu model, atau "dengan cadangan". */
+    public function labelModel(): string
+    {
+        if ($this->mesin !== 'laravel') {
+            return 'n8n';
+        }
+
+        return $this->model_uji ?: 'seperti pengguna (dengan cadangan)';
+    }
+
+    /**
+     * Soal yang belum terjawab (untuk tombol Lanjutkan). Soal dikirim berurutan dan
+     * kegagalan karena kuota tidak dicatat sebagai hasil, jadi soal ke-n hasil
+     * pertama sudah terjawab dan sisanya belum.
+     *
+     * @return list<array{test_question_id: int, pertanyaan: string}>
+     */
+    public function soalTersisa(): array
+    {
+        return array_values(array_slice($this->rencana_soal ?? [], $this->results()->count()));
+    }
+
+    /** Run berhenti di tengah dan masih bisa dilanjutkan. */
+    public function bisaDilanjutkan(): bool
+    {
+        return $this->selesai_pada === null && $this->rencana_soal !== null
+            && $this->results()->count() < $this->jumlah_rencana;
     }
 }

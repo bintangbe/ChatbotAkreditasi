@@ -9,6 +9,7 @@ use App\Models\TestResult;
 use App\Models\TestRun;
 use App\Services\ChatbotService;
 use App\Services\EvaluasiPengujian;
+use App\Services\PerbandinganModel;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -20,13 +21,20 @@ use Illuminate\Validation\Rule;
  *  - tab akurasi     : bank pertanyaan, jalankan uji, penilaian, metrik confusion matrix
  *  - tab reliabilitas: satu pertanyaan diulang / diparafrasekan, konsistensi rujukan
  *  - tab validitas   : rekap rating Likert dari Kaprodi & Tim Akreditasi
+ *  - tab perbandingan: metrik uji akurasi per model (run satu model atau dengan cadangan)
  *
  * Pertanyaan dikirim SATU per request (dipanggil berurutan oleh browser), sehingga
  * tidak terkena batas waktu eksekusi PHP dan tidak butuh queue worker.
  */
 class PengujianController extends Controller
 {
-    private const TAB = ['akurasi', 'reliabilitas', 'validitas'];
+    private const TAB = ['akurasi', 'reliabilitas', 'validitas', 'perbandingan'];
+
+    // Jeda antarsoal bawaan (detik) supaya kuota gratis per menit tidak cepat habis
+    public const JEDA_BAWAAN = 15;
+
+    // Tunggu sebelum mencoba ulang soal yang terkena batas kuota (HTTP 429)
+    public const TUNGGU_KUOTA = 60;
 
     public function index(Request $request)
     {
@@ -36,6 +44,7 @@ class PengujianController extends Controller
             'akurasi'      => $this->dataAkurasi($request),
             'reliabilitas' => $this->dataReliabilitas($request),
             'validitas'    => $this->dataValiditas(),
+            'perbandingan' => ['baris' => app(PerbandinganModel::class)->semua()],
         });
     }
 
@@ -56,6 +65,7 @@ class PengujianController extends Controller
             'questions'  => TestQuestion::withCount('results')->orderByDesc('is_active')->orderBy('kategori')->orderBy('id')->get(),
             'jumlahAktif' => TestQuestion::where('is_active', true)->count(),
             'daftarDokumen' => array_keys(config('dokumen.drive', [])),
+            'pilihanModel' => self::pilihanModel(),
         ];
     }
 
@@ -71,7 +81,22 @@ class PengujianController extends Controller
             'results'   => $results,
             'metrik'    => EvaluasiPengujian::reliabilitas($results),
             'questions' => TestQuestion::where('is_active', true)->orderBy('kategori')->orderBy('id')->get(),
+            'pilihanModel' => self::pilihanModel(),
         ];
+    }
+
+    /** Model yang bisa dipilih untuk run satu model: nama model di slot config/chatbot.php. */
+    public static function pilihanModel(): array
+    {
+        $hasil = [];
+        foreach (config('chatbot.urutan', []) as $slot) {
+            $m = config("chatbot.model.{$slot}");
+            if (!empty($m['nama'])) {
+                $hasil[$m['nama']] = ($m['penyedia'] === 'openrouter' ? 'OpenRouter' : 'Gemini') . ' · ' . $m['nama'];
+            }
+        }
+
+        return $hasil;
     }
 
     private function dataValiditas(): array
@@ -152,6 +177,9 @@ class PengujianController extends Controller
             'mode'             => ['required_if:jenis,reliabilitas', 'nullable', 'in:ulang,parafrase'],
             'ulang'            => ['nullable', 'integer', 'between:2,10'],
             'parafrase'        => ['nullable', 'string', 'max:5000'],
+            // Kosong = seperti pengguna (dengan cadangan); diisi = satu model tanpa failover
+            'model_uji'        => ['nullable', 'string', Rule::in(array_keys(self::pilihanModel()))],
+            'jeda_detik'       => ['nullable', 'integer', 'between:0,300'],
         ]);
 
         if ($data['jenis'] === 'akurasi') {
@@ -177,16 +205,53 @@ class PengujianController extends Controller
             ], 422);
         }
 
+        $modelUji = $data['model_uji'] ?? null;
+
         $run = TestRun::create([
+            // Run satu model selalu lewat jalur Laravel; selain itu mengikuti CHATBOT_MESIN
+            'mesin'            => $modelUji ? 'laravel' : (config('chatbot.mesin') === 'laravel' ? 'laravel' : 'n8n'),
+            'model_uji'        => $modelUji,
+            'jeda_detik'       => $data['jeda_detik'] ?? self::JEDA_BAWAAN,
+            'rencana_soal'     => $items,
             'jenis'            => $data['jenis'],
             'test_question_id' => $data['jenis'] === 'reliabilitas' ? $data['test_question_id'] : null,
             'mode'             => $data['jenis'] === 'reliabilitas' ? $data['mode'] : null,
             'jumlah_rencana'   => count($items),
-            'versi_prompt'     => app(ChatbotService::class)->versiPrompt(),
+            'versi_prompt'     => $modelUji ? (string) config('chatbot.versi_prompt') : app(ChatbotService::class)->versiPrompt(),
             'dijalankan_oleh'  => $request->user()->id,
         ]);
 
-        return response()->json(['run_id' => $run->id, 'items' => $items]);
+        return response()->json($this->dataRunner($run, $items));
+    }
+
+    /** Lanjutkan run yang berhenti di tengah: hanya soal yang belum terjawab. */
+    public function resumeRun(TestRun $run): JsonResponse
+    {
+        abort_unless($run->bisaDilanjutkan(), 409, 'Run ini sudah selesai atau tidak bisa dilanjutkan.');
+
+        $run->update(['catatan_henti' => null]);
+
+        return response()->json($this->dataRunner($run, $run->soalTersisa()));
+    }
+
+    /** Catat alasan run berhenti di tengah (mis. kuota habis). Run tetap belum selesai. */
+    public function stopRun(Request $request, TestRun $run): JsonResponse
+    {
+        $data = $request->validate(['alasan' => ['required', 'string', 'max:1000']]);
+        $run->update(['catatan_henti' => $data['alasan']]);
+
+        return response()->json(['ok' => true]);
+    }
+
+    private function dataRunner(TestRun $run, array $items): array
+    {
+        return [
+            'run_id'       => $run->id,
+            'jenis'        => $run->jenis,
+            'items'        => $items,
+            'jeda_detik'   => $run->jeda_detik ?? self::JEDA_BAWAAN,
+            'tunggu_kuota' => self::TUNGGU_KUOTA,
+        ];
     }
 
     /** Kirim satu pertanyaan ke chatbot dan simpan hasilnya (chat_logs + test_results). */
@@ -204,17 +269,34 @@ class PengujianController extends Controller
             abort_unless((int) $data['test_question_id'] === (int) $run->test_question_id, 422);
         }
 
-        // Panggilan n8n bisa sampai 30 detik
-        @set_time_limit(90);
+        // Satu pertanyaan bisa sampai 60 detik (semua model) ditambah pencarian
+        @set_time_limit(120);
 
-        // Sesi n8n baru untuk setiap pertanyaan: jawaban tidak terpengaruh memori
+        // Run memakai mesin yang dipilih saat dimulai, walau CHATBOT_MESIN diubah di tengah run
+        if ($run->mesin) {
+            config(['chatbot.mesin' => $run->mesin]);
+        }
+
+        // Sesi baru untuk setiap pertanyaan: jawaban tidak terpengaruh memori
         // percakapan sebelumnya, sehingga setiap ulangan benar-benar independen.
         $hasil = $chatbot->tanya(
             $data['pertanyaan'],
             $request->user()->id,
             'uji-' . $run->id . '-' . Str::uuid(),
             $run->jenis === 'akurasi' ? ChatLog::SUMBER_AKURASI : ChatLog::SUMBER_RELIABILITAS,
+            $run->model_uji,
         );
+
+        // Terkena batas kuota (HTTP 429): belum dicatat sebagai hasil supaya soal ini bisa
+        // dikirim ulang (browser menunggu lalu mencoba lagi, atau lewat tombol Lanjutkan).
+        // Percobaannya tetap ada di chat_logs.
+        if ($this->terkenaKuota($hasil)) {
+            return response()->json([
+                'status'      => 'kuota',
+                'chat_log_id' => $hasil['log']?->id,
+                'durasi_ms'   => $hasil['durasi_ms'],
+            ]);
+        }
 
         $result = TestResult::create([
             'test_run_id'        => $run->id,
@@ -235,9 +317,19 @@ class PengujianController extends Controller
         ]);
     }
 
+    /** Gagal dan setidaknya satu model menolak karena kuota (HTTP 429). */
+    private function terkenaKuota(array $hasil): bool
+    {
+        if ($hasil['status'] === ChatLog::STATUS_SUCCESS) {
+            return false;
+        }
+
+        return collect($hasil['log']?->percobaan ?? [])->contains(fn ($p) => (int) ($p['status'] ?? 0) === 429);
+    }
+
     public function finishRun(TestRun $run): JsonResponse
     {
-        $run->update(['selesai_pada' => now()]);
+        $run->update(['selesai_pada' => now(), 'catatan_henti' => null]);
 
         return response()->json(['ok' => true]);
     }

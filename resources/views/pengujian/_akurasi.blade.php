@@ -45,13 +45,47 @@
                 <button class="rounded-xl border border-gray-300 hover:border-brand-500 hover:text-brand-700 px-4 py-2.5 text-[15px]">Hapus run</button>
             </form>
         @endif
-        <button type="button" id="btn-jalankan" @disabled($jumlahAktif === 0)
-                class="inline-flex items-center gap-2 rounded-xl bg-brand-700 hover:bg-brand-800 disabled:opacity-60 disabled:cursor-not-allowed text-white font-medium px-5 py-2.5 text-[15px]">
-            @include('layouts.partials.icon', ['name' => 'check', 'class' => 'h-4 w-4'])
-            Jalankan Uji ({{ $jumlahAktif }} pertanyaan aktif)
-        </button>
+        @if ($run?->bisaDilanjutkan())
+            <button type="button" id="btn-lanjutkan" data-run="{{ $run->id }}"
+                    class="rounded-xl border border-brand-300 text-brand-800 hover:bg-brand-50 font-medium px-4 py-2.5 text-[15px] disabled:opacity-60">
+                Lanjutkan ({{ count($run->soalTersisa()) }} soal tersisa)
+            </button>
+        @endif
     </div>
 </section>
+
+{{-- Pilihan run baru: model dan jeda --}}
+<section class="bg-white border border-brand-100 rounded-2xl p-4 sm:p-5 grid sm:grid-cols-[minmax(0,1fr)_160px_auto] gap-3 items-end">
+    <div>
+        <label for="pilih-model" class="block text-sm font-medium text-gray-600 mb-1">Model untuk run baru</label>
+        <select id="pilih-model" class="{{ $kelas }}">
+            <option value="">Seperti pengguna (dengan cadangan)</option>
+            @foreach ($pilihanModel as $nama => $label)
+                <option value="{{ $nama }}">{{ $label }} (satu model, tanpa cadangan)</option>
+            @endforeach
+        </select>
+    </div>
+    <div>
+        <label for="jeda-detik" class="block text-sm font-medium text-gray-600 mb-1">Jeda antarsoal (detik)</label>
+        <input id="jeda-detik" type="number" min="0" max="300" value="{{ \App\Http\Controllers\PengujianController::JEDA_BAWAAN }}" class="{{ $kelas }}">
+    </div>
+    <button type="button" id="btn-jalankan" @disabled($jumlahAktif === 0)
+            class="inline-flex items-center justify-center gap-2 rounded-xl bg-brand-700 hover:bg-brand-800 disabled:opacity-60 disabled:cursor-not-allowed text-white font-medium px-5 py-2.5 text-[15px]">
+        @include('layouts.partials.icon', ['name' => 'check', 'class' => 'h-4 w-4'])
+        Jalankan Uji ({{ $jumlahAktif }} pertanyaan aktif)
+    </button>
+    <p class="sm:col-span-3 text-xs text-gray-500">
+        Kuota paket gratis dihitung per menit dan per hari. Satu soal bisa memakai beberapa panggilan model (pencarian dokumen).
+        Bila terkena batas kuota, soal dicoba lagi sekali setelah {{ \App\Http\Controllers\PengujianController::TUNGGU_KUOTA }} detik; bila masih gagal, run berhenti dan bisa dilanjutkan.
+    </p>
+</section>
+
+@if ($run?->catatan_henti)
+    <div role="alert" class="rounded-xl border border-amber-200 bg-amber-50 text-amber-900 px-4 py-3 text-[15px]">
+        <p class="font-medium">Run #{{ $run->id }} berhenti di tengah</p>
+        <p class="text-sm mt-0.5">{{ $run->catatan_henti }}</p>
+    </div>
+@endif
 
 @include('pengujian._runner-panel', ['id' => 'runner-akurasi'])
 
@@ -314,8 +348,22 @@
     btn?.addEventListener('click', function () {
         if (!confirm('Kirim semua pertanyaan aktif ke chatbot? Setiap pertanyaan memakai kuota LLM dan butuh beberapa detik.')) return;
         btn.disabled = true;
-        PengujianRunner.mulai({ jenis: 'akurasi' }, document.getElementById('runner-akurasi'))
+        const jeda = parseInt(document.getElementById('jeda-detik').value, 10);
+        PengujianRunner.mulai({
+            jenis: 'akurasi',
+            model_uji: document.getElementById('pilih-model').value || null,
+            jeda_detik: isNaN(jeda) ? null : jeda,
+        }, document.getElementById('runner-akurasi'))
             .then(function (ok) { if (ok === false) btn.disabled = false; });
+    });
+
+    // ===== Lanjutkan run yang berhenti karena kuota =====
+    const btnLanjut = document.getElementById('btn-lanjutkan');
+    btnLanjut?.addEventListener('click', function () {
+        if (!confirm('Kirim soal yang belum terjawab di run ini?')) return;
+        btnLanjut.disabled = true;
+        PengujianRunner.lanjutkan(btnLanjut.dataset.run, document.getElementById('runner-akurasi'))
+            .then(function (ok) { if (ok === false) btnLanjut.disabled = false; });
     });
 
     // ===== Simpan penilaian (tanpa muat ulang halaman) =====
