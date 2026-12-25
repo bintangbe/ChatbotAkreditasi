@@ -15,6 +15,15 @@ use Throwable;
  */
 class ChatbotService
 {
+    /**
+     * Daftar halaman setelah "Halaman:", mis. "9", "8, 9", "8 dan 9", "8-10", "8 s.d. 10".
+     * Dibaca daftarHalaman().
+     */
+    private const POLA_HALAMAN = '(\d+(?:\s*(?:,|&|dan|[-–]|s\.?\s*d\.?)\s*\d+)*)';
+
+    /** Rentang halaman yang lebih panjang dari ini hanya dicatat ujung-ujungnya. */
+    private const MAKS_RENTANG = 30;
+
     public const PESAN_GAGAL = 'Maaf, sistem sedang mengalami gangguan. Silakan coba beberapa saat lagi.';
 
     public function __construct(private AgenAkreditasi $agen, private DaftarDokumen $daftar)
@@ -171,10 +180,12 @@ class ChatbotService
             $text = substr_replace($text, str_repeat(' ', $r['panjang']), $r['offset'], $r['panjang']);
         }
 
-        $dokumenPattern = '/\b([A-Za-z0-9]+(?:_[A-Za-z0-9]+)+)(?:\.pdf)?\s*\([^)]*?Halaman:?\s*(\d+)[^)]*\)/u';
+        $dokumenPattern = '/\b([A-Za-z0-9]+(?:_[A-Za-z0-9]+)+)(?:\.pdf)?\s*\([^)]*?Halaman:?\s*' . self::POLA_HALAMAN . '[^)]*\)/u';
         if (preg_match_all($dokumenPattern, $text, $matches, PREG_SET_ORDER)) {
             foreach ($matches as $m) {
-                $rujukan[] = $m[1] . ' hal. ' . (int) $m[2];
+                foreach ($this->daftarHalaman($m[2]) as $hal) {
+                    $rujukan[] = $m[1] . ' hal. ' . $hal;
+                }
             }
         }
 
@@ -247,6 +258,36 @@ class ChatbotService
     }
 
     /**
+     * Ubah teks daftar halaman ("8, 9", "8 dan 9", "8-10") menjadi nomor halaman unik.
+     *
+     * @return list<int>
+     */
+    private function daftarHalaman(string $teks): array
+    {
+        preg_match_all('/(\d+)|([-–]|s\.?\s*d\.?)/u', $teks, $bagian, PREG_SET_ORDER);
+
+        $halaman = [];
+        $rentang = false;
+        foreach ($bagian as $b) {
+            if (($b[1] ?? '') === '') {
+                $rentang = true; // pemisah rentang: angka berikutnya adalah ujung rentang
+                continue;
+            }
+
+            $n = (int) $b[1];
+            $awal = end($halaman);
+            if ($rentang && $awal !== false && $n > $awal && $n - $awal <= self::MAKS_RENTANG) {
+                array_push($halaman, ...range($awal + 1, $n));
+            } else {
+                $halaman[] = $n;
+            }
+            $rentang = false;
+        }
+
+        return array_values(array_unique($halaman));
+    }
+
+    /**
      * Cari kutipan "<nama dokumen> (… Halaman: N …)" untuk setiap dokumen di
      * DaftarDokumen. Nama dicocokkan secara longgar: "_", spasi, dan "-"
      * dianggap setara, huruf besar/kecil diabaikan, dan "-" atau ")" di akhir
@@ -266,16 +307,19 @@ class ChatbotService
             }
 
             $nama = implode('[^A-Za-z0-9]+', array_map(fn ($b) => preg_quote($b, '/'), $bagian));
-            $pola = '/(?<![A-Za-z0-9])' . $nama . '\)?[-_\s]*(?:\.pdf)?\s*\([^)]*?Halaman:?\s*(\d+)[^)]*\)/iu';
+            $pola = '/(?<![A-Za-z0-9])' . $nama . '\)?[-_\s]*(?:\.pdf)?\s*\([^)]*?Halaman:?\s*' . self::POLA_HALAMAN . '[^)]*\)/iu';
 
             if (preg_match_all($pola, $text, $matches, PREG_SET_ORDER | PREG_OFFSET_CAPTURE)) {
                 foreach ($matches as $m) {
-                    $hasil[] = [
-                        'doc'     => $doc,
-                        'page'    => (int) $m[1][0],
-                        'offset'  => $m[0][1],
-                        'panjang' => strlen($m[0][0]),
-                    ];
+                    // "Halaman: 8, 9" menjadi dua rujukan (hal. 8 dan hal. 9)
+                    foreach ($this->daftarHalaman($m[1][0]) as $hal) {
+                        $hasil[] = [
+                            'doc'     => $doc,
+                            'page'    => $hal,
+                            'offset'  => $m[0][1],
+                            'panjang' => strlen($m[0][0]),
+                        ];
+                    }
                 }
             }
         }

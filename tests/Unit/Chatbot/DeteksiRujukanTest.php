@@ -45,4 +45,30 @@ class DeteksiRujukanTest extends TestCase
         $this->assertSame('1P-lybZqY89PKsmUm2L_X7J_AGruP_oxh', $sumber[0]['fileId']);
         $this->assertSame('', $sumber[0]['fallback']); // tidak ada gambar dari Google Drive
     }
+
+    /** "Halaman: 8, 9" dulu hanya tercatat hal. 8 (chat_logs #231 dan #232). */
+    public function test_beberapa_halaman_dalam_satu_kurung(): void
+    {
+        $s = app(ChatbotService::class);
+
+        $this->assertSame(
+            ['1_3_Standar_Proses_Pembelajaran hal. 8', '1_3_Standar_Proses_Pembelajaran hal. 9'],
+            $s->detectRujukan('Lihat 1.3 Standar Proses Pembelajaran (tahun standar 2020, Halaman: 8, 9).')
+        );
+        $this->assertSame(
+            ['1_3_Standar_Proses_Pembelajaran hal. 8', '1_3_Standar_Proses_Pembelajaran hal. 9'],
+            $s->detectRujukan('Lihat **1.3 Standar Proses Pembelajaran** (Halaman: 8 dan 9).')
+        );
+        $this->assertSame(
+            ['1_3_Standar_Proses_Pembelajaran hal. 8', '1_3_Standar_Proses_Pembelajaran hal. 9', '1_3_Standar_Proses_Pembelajaran hal. 10'],
+            $s->detectRujukan('Lihat 1.3 Standar Proses Pembelajaran (Halaman: 8-10).')
+        );
+        $this->assertSame(
+            ['Dokumen_Lain_Kampus hal. 3', 'Dokumen_Lain_Kampus hal. 5'],
+            $s->detectRujukan('Lihat Dokumen_Lain_Kampus (Halaman: 3, 5).')
+        );
+
+        $sumber = $s->extractSources('Lihat 1.3 Standar Proses Pembelajaran (tahun standar 2020, Halaman: 8, 9).');
+        $this->assertSame([8, 9], array_column($sumber, 'page'));
+    }
 }
