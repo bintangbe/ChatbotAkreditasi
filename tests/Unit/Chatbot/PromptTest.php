@@ -23,11 +23,16 @@ class PromptTest extends TestCase
         $this->assertStringContainsString("4. Jika dokumen hanya memuat sebagian informasi", $this->prompt());
     }
 
+    /**
+     * Sidik jari SHA-256 dari systemMessage node "AI Agent" di workflow n8n
+     * "ChatbotAsisten (8).json" (setelah "Jikaq" diganti "Jika"). File JSON-nya
+     * sudah dihapus dari repo; salinannya masih ada di riwayat git.
+     */
     public function test_sama_dengan_json_n8n_kecuali_salah_ketik(): void
     {
-        $json = json_decode(file_get_contents(__DIR__ . '/../../../docs/arsip-n8n/ChatbotAsisten (8).json'), true);
-        $asli = collect($json['nodes'])->firstWhere('name', 'AI Agent')['parameters']['options']['systemMessage'];
-
-        $this->assertSame(str_replace('Jikaq', 'Jika', $asli), $this->prompt());
+        $this->assertSame(
+            '9f7549cb9cf617984ae27176b9b228c0d7201f42fc03dddfeb4293d4ffb7c0ce',
+            hash('sha256', $this->prompt())
+        );
     }
 }
