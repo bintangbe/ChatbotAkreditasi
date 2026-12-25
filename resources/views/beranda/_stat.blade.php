@@ -1,4 +1,4 @@
-{{-- Kartu angka. Param: label, nilai, ket (opsional), href (opsional), nada: normal|perhatian --}}
+{{-- Kartu angka. Param: label, nilai, ket (opsional), peringatan (opsional), href (opsional), nada: normal|perhatian --}}
 @php
     $nada = $nada ?? 'normal';
     $kelas = 'block bg-white border rounded-2xl px-4 py-4 sm:px-5 sm:py-5 '
@@ -15,6 +15,12 @@
     @isset($ket)
         <p class="mt-1 text-[13px] text-gray-500">{{ $ket }}</p>
     @endisset
+    @if (!empty($peringatan))
+        <p class="mt-2 flex items-start gap-1.5 text-[13px] text-brand-700 break-words">
+            @include('layouts.partials.icon', ['name' => 'alert', 'class' => 'h-4 w-4 shrink-0 mt-px'])
+            <span class="min-w-0">{{ $peringatan }}</span>
+        </p>
+    @endif
 @if (isset($href))
 </a>
 @else

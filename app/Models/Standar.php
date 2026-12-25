@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Models\Concerns\Auditable;
 use App\Models\Concerns\Blameable;
+use App\Services\DaftarDokumen;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -32,16 +33,16 @@ class Standar extends Model
         return $this->hasMany(Indikator::class)->orderBy('nomor');
     }
 
-    /** ID file Google Drive dari config/dokumen.php (null kalau belum didaftarkan). */
-    public function driveFileId(): ?string
+    /** Kunci dokumen dari DaftarDokumen (null kalau dokumennya belum terdaftar). */
+    public function kunciDokumen(): ?string
     {
-        return $this->file_path ? config('dokumen.drive.' . $this->file_path) : null;
+        return $this->file_path ? (app(DaftarDokumen::class)->semua()[$this->file_path] ?? null) : null;
     }
 
     /** URL PDF sumber, opsional langsung ke halaman tertentu. */
     public function urlPdf(?int $halaman = null): ?string
     {
-        $id = $this->driveFileId();
+        $id = $this->kunciDokumen();
         if (!$id) {
             return null;
         }

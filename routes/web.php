@@ -2,11 +2,12 @@
 
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\ChatController;
-use App\Http\Controllers\DokumenBuktiController;
+use App\Http\Controllers\ChatLogController;
+use App\Http\Controllers\DocumentController;
 use App\Http\Controllers\LogAktivitasController;
-use App\Http\Controllers\Master\PegawaiController;
-use App\Http\Controllers\Master\ProgramStudiController;
+use App\Http\Controllers\NotifikasiController;
 use App\Http\Controllers\PageController;
+use App\Http\Controllers\PengujianController;
 use App\Http\Controllers\Pengaturan\PenggunaController;
 use App\Http\Controllers\Referensi\IndikatorController;
 use App\Http\Controllers\Referensi\StandarController;
@@ -23,13 +24,24 @@ Route::post('/logout', [LoginController::class, 'logout'])->middleware('auth')->
 Route::middleware('auth')->group(function () {
     Route::get('/', [PageController::class, 'dashboard'])->name('dashboard');
 
-    // Tanya Asisten AI. Mendukung ?q= untuk mengisi kotak input (dev.md §8.3)
+    // Tanya Asisten AI. Mendukung ?q= untuk mengisi kotak input
     Route::get('/asisten-ai', [ChatController::class, 'index'])->name('asisten-ai');
     Route::post('/api/chat/send', [ChatController::class, 'sendMessage'])->name('chat.send');
-    // PDF dokumen (hanya yang terdaftar di config/dokumen.php) untuk pratinjau & tautan halaman sumber
+    // Rating Likert jawaban (Analisis Relevansi Jawaban)
+    Route::post('/api/chat/rating', [ChatController::class, 'rate'])
+        ->middleware(['peran:' . implode(',', ChatController::PERAN_PENILAI), 'throttle:60,1'])->name('chat.rating');
+    // PDF dokumen dari penyimpanan privat server (dokumen di DaftarDokumen; administrator: semua)
     Route::get('/api/chat/doc/{fileId}', [ChatController::class, 'document'])
         ->where('fileId', '[A-Za-z0-9_-]+')
         ->name('chat.doc');
+    // Penampil PDF (tab baru) yang langsung menuju halaman ?page=N. PDF-nya diambil dari route chat.doc.
+    Route::get('/asisten-ai/dokumen/{fileId}', [ChatController::class, 'lihatDokumen'])
+        ->where('fileId', '[A-Za-z0-9_-]+')
+        ->name('chat.doc.view');
+
+    // Notifikasi "Update Informasi Keterbaruan Referensi" (kaprodi, tim akreditasi, tim GKM)
+    Route::post('/notifikasi/baca-semua', [NotifikasiController::class, 'bacaSemua'])
+        ->middleware('throttle:60,1')->name('notifikasi.baca-semua');
 
     // Referensi Standar (read-only)
     Route::get('/referensi/standar', [StandarController::class, 'index'])
@@ -37,47 +49,41 @@ Route::middleware('auth')->group(function () {
     Route::get('/referensi/indikator', [IndikatorController::class, 'index'])
         ->middleware('akses:indikator,r')->name('referensi.indikator');
 
-    // Master data — CRUD generik, hak akses dicek per aksi di BaseCrudController (dev.md §4)
-    ProgramStudiController::routes('master/program-studi', 'master.prodi');
-    PegawaiController::routes('master/pegawai', 'master.pegawai');
-
-    // Dokumen bukti (dev.md §3.4, §4.3)
-    Route::get('/dokumen', [DokumenBuktiController::class, 'index'])->name('dokumen.index');
-    Route::post('/dokumen', [DokumenBuktiController::class, 'store'])->name('dokumen.store');
-    Route::get('/dokumen/{id}/unduh', [DokumenBuktiController::class, 'unduh'])->whereNumber('id')->name('dokumen.unduh');
-
-    // Log aktivitas (administrator & tim_gkm, dev.md §6.1 & §6.4)
-    Route::middleware('peran:administrator,tim_gkm')->group(function () {
+    // Log aktivitas (administrator & tim_gkm)
+    Route::middleware('peran:administrator')->group(function () {
         Route::get('/log-aktivitas', [LogAktivitasController::class, 'index'])->name('log.index');
         Route::post('/log-aktivitas/{log}/restore', [LogAktivitasController::class, 'restore'])->name('log.restore');
+
+        // Log Chatbot: riwayat tanya-jawab Asisten AI (administrator)
+        Route::get('/log-chatbot', [ChatLogController::class, 'index'])->name('chat-log.index');
+
+        // Pengujian Chatbot (evaluasi skripsi): ?tab=akurasi|reliabilitas|validitas
+        Route::get('/pengujian', [PengujianController::class, 'index'])->name('pengujian.index');
+        Route::post('/pengujian/pertanyaan', [PengujianController::class, 'storeQuestion'])->name('pengujian.pertanyaan.store');
+        Route::put('/pengujian/pertanyaan/{question}', [PengujianController::class, 'updateQuestion'])->name('pengujian.pertanyaan.update');
+        Route::delete('/pengujian/pertanyaan/{question}', [PengujianController::class, 'destroyQuestion'])->name('pengujian.pertanyaan.destroy');
+        Route::post('/pengujian/run', [PengujianController::class, 'startRun'])->name('pengujian.run.start');
+        Route::post('/pengujian/run/{run}/tanya', [PengujianController::class, 'askRun'])->name('pengujian.run.ask');
+        Route::post('/pengujian/run/{run}/selesai', [PengujianController::class, 'finishRun'])->name('pengujian.run.finish');
+        Route::post('/pengujian/run/{run}/lanjutkan', [PengujianController::class, 'resumeRun'])->name('pengujian.run.resume');
+        Route::post('/pengujian/run/{run}/henti', [PengujianController::class, 'stopRun'])->name('pengujian.run.stop');
+        Route::delete('/pengujian/run/{run}', [PengujianController::class, 'destroyRun'])->name('pengujian.run.destroy');
+        Route::put('/pengujian/hasil/{result}', [PengujianController::class, 'grade'])->name('pengujian.hasil.grade');
+
+        // Unggah dokumen ke penyimpanan privat server (administrator)
+        Route::get('/dokumen', [DocumentController::class, 'index'])->name('dokumen.index');
+        Route::post('/dokumen', [DocumentController::class, 'store'])->middleware('throttle:20,1')->name('dokumen.store');
+        Route::put('/dokumen/{document}', [DocumentController::class, 'update'])->middleware('throttle:20,1')->name('dokumen.update');
+        Route::delete('/dokumen/{document}', [DocumentController::class, 'destroy'])->name('dokumen.destroy');
+        // Muat satu dokumen ke basis pengetahuan; "Muat semua" = browser memanggil ini satu per satu
+        Route::post('/dokumen/{document}/muat', [DocumentController::class, 'muat'])->middleware('throttle:30,1')->name('dokumen.muat');
     });
 
-    // Pengaturan
-    Route::get('/pengaturan/pengguna', [PenggunaController::class, 'index'])
-        ->middleware('peran:administrator')->name('pengaturan.pengguna');
-
-    // Menu yang belum dibangun -> halaman "sedang disiapkan", dijaga per peran (dev.md §6).
-    // Satu route bisa muncul di beberapa menu (mis. Log Aktivitas): peran digabung.
-    $belum = [];
-    foreach (config('siakred.menu') as $item) {
-        foreach ($item['children'] ?? [$item] as $menu) {
-            if (empty($menu['route']) || in_array($menu['route'], config('siakred.built'), true)) {
-                continue;
-            }
-            $belum[$menu['route']] ??= [
-                'url'   => $menu['url'],
-                'judul' => $menu['label'],
-                'grup'  => isset($item['children']) ? $item['label'] : null,
-                'roles' => [],
-            ];
-            $belum[$menu['route']]['roles'] = array_unique([...$belum[$menu['route']]['roles'], ...$menu['roles']]);
-        }
-    }
-    foreach ($belum as $nama => $r) {
-        Route::get($r['url'], [PageController::class, 'placeholder'])
-            ->name($nama)
-            ->middleware('peran:' . implode(',', $r['roles']))
-            ->defaults('judul', $r['judul'])
-            ->defaults('grup', $r['grup']);
-    }
+    // Pengaturan > Pengguna & Peran (administrator)
+    Route::middleware('peran:administrator')->group(function () {
+        Route::get('/pengaturan/pengguna', [PenggunaController::class, 'index'])->name('pengaturan.pengguna');
+        Route::post('/pengaturan/pengguna', [PenggunaController::class, 'store'])->middleware('throttle:30,1')->name('pengguna.store');
+        Route::put('/pengaturan/pengguna/{user}', [PenggunaController::class, 'update'])->middleware('throttle:30,1')->name('pengguna.update');
+        Route::delete('/pengaturan/pengguna/{user}', [PenggunaController::class, 'destroy'])->name('pengguna.destroy');
+    });
 });
