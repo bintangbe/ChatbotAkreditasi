@@ -54,19 +54,6 @@ return [
     // Urutan failover
     'urutan' => ['utama', 'cadangan', 'openrouter'],
 
-    /*
-    | Harga per 1 juta token dalam USD [masuk, keluar], HANYA untuk perkiraan biaya
-    | bila memakai paket berbayar. Sistem ini memakai paket gratis.
-    | Angka ini harus dicek ulang di halaman harga resmi sebelum dikutip:
-    |   https://ai.google.dev/gemini-api/docs/pricing
-    |   https://openrouter.ai/models
-    | Model berakhiran ":free" dianggap 0. Model yang tidak ada di daftar = tidak diketahui.
-    */
-    'harga' => [
-        'gemini-3.5-flash-lite' => [0.30, 2.50],
-        'gemini-3.1-flash-lite' => [0.25, 1.50],
-    ],
-
     'embedding' => [
         'model'     => env('CHATBOT_MODEL_EMBEDDING', 'gemini-embedding-001'),
         'url_dasar' => 'https://generativelanguage.googleapis.com/v1beta',

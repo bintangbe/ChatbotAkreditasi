@@ -1,4 +1,4 @@
-{{-- Tab 2: Uji Reliabilitas — hasil Form UAT Bagian B + uji konsistensi rujukan berulang --}}
+{{-- Tab 2: Analisis Konsistensi Jawaban — hasil Form UAT Bagian B + uji konsistensi rujukan berulang --}}
 @php
     $pct = fn ($v) => $v === null ? '–' : number_format($v, 1, ',', '.') . '%';
     $kelas = 'w-full border border-gray-300 rounded-xl px-3 py-2.5 text-[15px] bg-white focus:outline-none focus:border-brand-600 focus:ring-4 focus:ring-brand-100';
@@ -16,7 +16,7 @@
 {{-- Form jalankan --}}
 <section class="bg-white border border-brand-100 rounded-2xl p-4 sm:p-5 space-y-4">
     <div>
-        <h2 class="text-[17px] font-semibold">Jalankan uji reliabilitas</h2>
+        <h2 class="text-[17px] font-semibold">Jalankan analisis konsistensi jawaban</h2>
         <p class="text-sm text-gray-500">Kirim satu pertanyaan beberapa kali, atau bandingkan dengan variasi parafrasenya. Setiap kiriman memakai sesi baru, jadi saling independen.</p>
     </div>
     @if ($questions->isEmpty())
@@ -72,7 +72,7 @@
     <section class="bg-white border border-brand-100 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-end gap-3">
         <form method="GET" class="flex-1 min-w-0">
             <input type="hidden" name="tab" value="reliabilitas">
-            <label for="pilih-run-r" class="block text-sm font-medium text-gray-600 mb-1">Run uji reliabilitas</label>
+            <label for="pilih-run-r" class="block text-sm font-medium text-gray-600 mb-1">Run analisis konsistensi jawaban</label>
             <select id="pilih-run-r" name="run" class="{{ $kelas }}" onchange="this.form.submit()">
                 @foreach ($runs as $r)
                     <option value="{{ $r->id }}" @selected($run?->id === $r->id)>

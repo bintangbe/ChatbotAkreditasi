@@ -1,4 +1,4 @@
-{{-- Tab 3: Uji Validitas — hasil Form UAT Bagian A (+ rekap rating aplikasi bila ada) --}}
+{{-- Tab 3: Analisis Relevansi Jawaban — hasil Form UAT Bagian A (+ rekap rating aplikasi bila ada) --}}
 @php
     use App\Services\EvaluasiPengujian;
 

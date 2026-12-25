@@ -1,5 +1,5 @@
 {{--
-    Hasil Form UAT satu bagian (dipakai tab Uji Validitas & Uji Reliabilitas).
+    Hasil Form UAT satu bagian (dipakai tab Analisis Relevansi Jawaban & Analisis Konsistensi Jawaban).
     Variabel: $uat (EvaluasiPengujian::uat()), $huruf ('A'|'B'), $sumber (teks keterangan), $id (prefix id tabel)
 --}}
 @php

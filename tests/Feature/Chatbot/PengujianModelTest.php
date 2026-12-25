@@ -7,7 +7,6 @@ use App\Models\TestQuestion;
 use App\Models\TestResult;
 use App\Models\TestRun;
 use App\Models\User;
-use App\Services\PerbandinganModel;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -15,7 +14,7 @@ use Tests\Concerns\SkemaChatbot;
 use Tests\TestCase;
 
 /**
- * Tahap 6: run per model, jeda, kuota (429), Lanjutkan, dan tab Perbandingan Model.
+ * Tahap 6: run per model, jeda, kuota (429), dan Lanjutkan.
  * Semua HTTP dipalsukan; tidak memakai kuota API asli.
  */
 class PengujianModelTest extends TestCase
@@ -45,7 +44,6 @@ class PengujianModelTest extends TestCase
             'chatbot.model.utama.nama'          => 'gemini-utama',
             'chatbot.model.cadangan.nama'       => 'gemini-cadangan',
             'chatbot.model.openrouter.nama'     => 'nvidia/model-uji:free',
-            'chatbot.harga'                     => ['gemini-utama' => [0.30, 2.50]],
         ]);
 
         $llm = function (Request $req) {
@@ -114,7 +112,6 @@ class PengujianModelTest extends TestCase
         $run = TestRun::create(['jenis' => 'akurasi', 'jumlah_rencana' => 1, 'selesai_pada' => now()]);
 
         $this->assertStringContainsString('iterasi 1', $run->label());
-        $this->assertSame('workflow lama', app(PerbandinganModel::class)->baris($run)['penyedia']);
     }
 
     public function test_model_di_luar_pilihan_ditolak(): void
@@ -178,63 +175,6 @@ class PengujianModelTest extends TestCase
         $this->actingAs($this->admin)->postJson(route('pengujian.run.finish', $d['run_id']))->assertOk();
 
         $this->actingAs($this->admin)->postJson(route('pengujian.run.resume', $d['run_id']))->assertStatus(409);
-    }
-
-    public function test_baris_perbandingan(): void
-    {
-        $d = $this->mulai(['model_uji' => 'gemini-utama']);
-        $run = TestRun::find($d['run_id']);
-        $this->antrean['gemini-utama'] = [
-            Http::response([], 429),          // percobaan kuota, tidak jadi hasil
-            $this->jawaban('Jawaban satu.'),
-            $this->jawaban('Jawaban dua.'),
-            Http::response([], 500),          // gagal biasa
-        ];
-
-        $this->kirim($run, $d['items'][0])->assertJson(['status' => 'kuota']);
-        $this->kirim($run, $d['items'][0])->assertJson(['status' => 'success']);
-        $this->kirim($run, $d['items'][1])->assertJson(['status' => 'success']);
-        $this->kirim($run, $d['items'][2])->assertJson(['status' => 'error']);
-
-        $b = app(PerbandinganModel::class)->baris($run->fresh());
-
-        $this->assertSame('gemini-utama', $b['model']);
-        $this->assertSame('Google Gemini', $b['penyedia']);
-        $this->assertSame(3, $b['jumlah_soal']);
-        $this->assertSame(1, $b['gagal']);
-        $this->assertSame(1, $b['terkena_kuota']);
-        $this->assertSame(1000, $b['rata_token_masuk']);
-        $this->assertSame(100, $b['rata_token_keluar']);
-        // (1000 x 0,30 + 100 x 2,50) / 1 juta x 1.000 pertanyaan = 0,55 USD
-        $this->assertSame(0.55, $b['biaya_per_1000']);
-        $this->assertTrue($b['belum_lengkap']); // belum selesai dan belum dinilai
-
-        // Selesai dan semua jawaban sukses sudah dinilai: lengkap
-        $this->actingAs($this->admin)->postJson(route('pengujian.run.finish', $run))->assertOk();
-        TestResult::where('test_run_id', $run->id)->where('status', 'success')
-            ->update(['skor_akurasi' => 1, 'skor_spesifisitas' => 1, 'dinilai_pada' => now()]);
-
-        $b = app(PerbandinganModel::class)->baris($run->fresh());
-        $this->assertFalse($b['belum_lengkap']);
-        $this->assertSame(2, $b['metrik']['tp']);
-    }
-
-    public function test_harga_model(): void
-    {
-        $this->assertSame([0.30, 2.50], PerbandinganModel::harga('gemini-utama'));
-        $this->assertSame([0.0, 0.0], PerbandinganModel::harga('nvidia/model-uji:free'));
-        $this->assertNull(PerbandinganModel::harga('model-tanpa-harga'));
-    }
-
-    public function test_tab_perbandingan_tampil(): void
-    {
-        $this->mulai(['model_uji' => 'nvidia/model-uji:free']);
-
-        $this->actingAs($this->admin)->get(route('pengujian.index', ['tab' => 'perbandingan']))
-            ->assertOk()
-            ->assertSee('nvidia/model-uji:free')
-            ->assertSee('OpenRouter')
-            ->assertSee('belum lengkap');
     }
 
     public function test_tab_akurasi_menampilkan_pilihan_model_dan_tombol_lanjutkan(): void

@@ -10,7 +10,6 @@ use App\Models\TestRun;
 use App\Services\ChatbotService;
 use App\Services\DaftarDokumen;
 use App\Services\EvaluasiPengujian;
-use App\Services\PerbandinganModel;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -22,14 +21,13 @@ use Illuminate\Validation\Rule;
  *  - tab akurasi     : bank pertanyaan, jalankan uji, penilaian, metrik confusion matrix
  *  - tab reliabilitas: satu pertanyaan diulang / diparafrasekan, konsistensi rujukan
  *  - tab validitas   : rekap rating Likert dari Kaprodi & Tim Akreditasi
- *  - tab perbandingan: metrik uji akurasi per model (run satu model atau dengan cadangan)
  *
  * Pertanyaan dikirim SATU per request (dipanggil berurutan oleh browser), sehingga
  * tidak terkena batas waktu eksekusi PHP dan tidak butuh queue worker.
  */
 class PengujianController extends Controller
 {
-    private const TAB = ['akurasi', 'reliabilitas', 'validitas', 'perbandingan'];
+    private const TAB = ['akurasi', 'reliabilitas', 'validitas'];
 
     // Jeda antarsoal bawaan (detik) supaya kuota gratis per menit tidak cepat habis
     public const JEDA_BAWAAN = 15;
@@ -45,7 +43,6 @@ class PengujianController extends Controller
             'akurasi'      => $this->dataAkurasi($request),
             'reliabilitas' => $this->dataReliabilitas($request),
             'validitas'    => $this->dataValiditas(),
-            'perbandingan' => ['baris' => app(PerbandinganModel::class)->semua()],
         });
     }
 

@@ -6,7 +6,7 @@
 @php
     $kelas = 'w-full border border-gray-300 rounded-xl px-3 py-2.5 text-[15px] bg-white focus:outline-none focus:border-brand-600 focus:ring-4 focus:ring-brand-100';
     $labelStatus = ['success' => 'Sukses', 'error' => 'Error', 'timeout' => 'Timeout'];
-    $labelSumber = ['chat' => 'Chat pengguna', 'uji_akurasi' => 'Uji akurasi', 'uji_reliabilitas' => 'Uji reliabilitas', 'uji_manual' => 'Uji manual (terminal)'];
+    $labelSumber = ['chat' => 'Chat pengguna', 'uji_akurasi' => 'Uji akurasi', 'uji_reliabilitas' => 'Analisis konsistensi jawaban', 'uji_manual' => 'Uji manual (terminal)'];
     $labelPenyedia = ['gemini' => 'Gemini', 'openrouter' => 'OpenRouter'];
     $angka = fn ($v) => $v === null ? '–' : number_format($v, 0, ',', '.');
     $warnaStatus = [
