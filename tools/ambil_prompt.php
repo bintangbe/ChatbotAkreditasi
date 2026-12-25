@@ -6,7 +6,7 @@
  * Satu-satunya perubahan: salah ketik "Jikaq" menjadi "Jika".
  *
  * Pakai (dari akar repo):
- *   php tools/ambil_prompt.php "docs/arsip-n8n/ChatbotAsisten (8).json"
+ *   php tools/ambil_prompt.php "path/ke/ChatbotAsisten (8).json"
  */
 
 $sumber = $argv[1] ?? null;
