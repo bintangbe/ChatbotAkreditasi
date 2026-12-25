@@ -38,7 +38,7 @@
                            accept=".pdf,application/pdf"
                            class="block w-full text-[15px] text-gray-700 rounded-xl border border-gray-300 bg-white
                                   file:mr-3 file:border-0 file:bg-brand-50 file:text-brand-800 file:font-medium file:px-4 file:py-2.5 file:cursor-pointer hover:file:bg-brand-100">
-                    <p class="mt-1 text-[13px] text-gray-500">Format : PDF. Disimpan di penyimpanan privat server dan hanya bisa dibuka pengguna yang login.</p>
+                    <p class="mt-1 text-[13px] text-gray-500">Format : PDF</p>
                     <p id="err-file" class="hidden mt-1 text-sm text-brand-700"></p>
                 </div>
 

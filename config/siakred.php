@@ -38,9 +38,8 @@ return [
         ]],
 
         ['label' => 'Dokumen', 'icon' => 'document', 'route' => 'dokumen.index', 'url' => 'dokumen', 'roles' => [$ADM]],
-        // Log Chatbot disembunyikan dari menu administrator (route tetap aktif).
-        // Hapus 'hide_for' untuk menampilkannya lagi.
-        ['label' => 'Log Chatbot', 'icon' => 'report', 'route' => 'chat-log.index', 'url' => 'log-chatbot', 'roles' => [$ADM], 'hide_for' => [$ADM]],
+        // Log Chatbot: riwayat tanya-jawab Asisten AI (administrator).
+        ['label' => 'Log Chatbot', 'icon' => 'report', 'route' => 'chat-log.index', 'url' => 'log-chatbot', 'roles' => [$ADM]],
         // Pengujian Chatbot tampil di menu administrator (hasil Form UAT, uji akurasi & reliabilitas).
         ['label' => 'Pengujian Chatbot', 'icon' => 'check', 'route' => 'pengujian.index', 'url' => 'pengujian', 'roles' => [$ADM]],
         // Disembunyikan dari menu administrator. Route /log-aktivitas masih khusus administrator (peran:administrator),
