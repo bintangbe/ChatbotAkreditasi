@@ -27,7 +27,7 @@ Route::middleware('auth')->group(function () {
     // Tanya Asisten AI. Mendukung ?q= untuk mengisi kotak input
     Route::get('/asisten-ai', [ChatController::class, 'index'])->name('asisten-ai');
     Route::post('/api/chat/send', [ChatController::class, 'sendMessage'])->name('chat.send');
-    // Rating Likert jawaban (Uji Validitas Pengguna)
+    // Rating Likert jawaban (Analisis Relevansi Jawaban)
     Route::post('/api/chat/rating', [ChatController::class, 'rate'])
         ->middleware(['peran:' . implode(',', ChatController::PERAN_PENILAI), 'throttle:60,1'])->name('chat.rating');
     // PDF dokumen dari penyimpanan privat server (dokumen di DaftarDokumen; administrator: semua)

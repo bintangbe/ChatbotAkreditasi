@@ -238,7 +238,7 @@ class EvaluasiPengujian
     }
 
     /**
-     * Konsistensi dokumen rujukan antar-ulangan (uji reliabilitas).
+     * Konsistensi dokumen rujukan antar-ulangan (analisis konsistensi jawaban).
      *   konsistensi  = % ulangan yang himpunan dokumennya sama dengan himpunan yang paling sering muncul
      *   rata_jaccard = rata-rata |A∩B| / |A∪B| untuk setiap pasangan ulangan (dua himpunan kosong = 100%)
      *   frekuensi    = berapa kali tiap dokumen muncul dari n ulangan

@@ -12,7 +12,7 @@ use Illuminate\Http\Request;
 
 class ChatController extends Controller
 {
-    /** Peran yang diminta memberi rating Likert pada jawaban (Uji Validitas Pengguna). */
+    /** Peran yang diminta memberi rating Likert pada jawaban (Analisis Relevansi Jawaban). */
     public const PERAN_PENILAI = ['kaprodi', 'tim_akreditasi'];
 
     public function index(Request $request, DaftarDokumen $daftar)

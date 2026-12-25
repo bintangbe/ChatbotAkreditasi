@@ -6,9 +6,8 @@
 @php
     $tabs = [
         'akurasi'      => ['Uji Akurasi', 'Bank pertanyaan & confusion matrix'],
-        'reliabilitas' => ['Uji Reliabilitas', 'Form UAT Bagian B & uji berulang'],
-        'validitas'    => ['Uji Validitas', 'Form UAT Bagian A'],
-        'perbandingan' => ['Perbandingan Model', 'Metrik akurasi per model'],
+        'reliabilitas' => ['Analisis Konsistensi Jawaban', 'Form UAT Bagian B & uji berulang'],
+        'validitas'    => ['Analisis Relevansi Jawaban', 'Form UAT Bagian A'],
     ];
 @endphp
 
@@ -17,7 +16,7 @@
     <div class="max-w-[1200px] mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
         @include('layouts.partials.flash')
 
-        <nav class="bg-white border border-brand-100 rounded-2xl p-1.5 grid grid-cols-2 lg:grid-cols-4 gap-1" aria-label="Metode pengujian">
+        <nav class="bg-white border border-brand-100 rounded-2xl p-1.5 grid grid-cols-1 sm:grid-cols-3 gap-1" aria-label="Metode pengujian">
             @foreach ($tabs as $kode => [$judul, $ket])
                 <a href="{{ route('pengujian.index', ['tab' => $kode]) }}"
                    class="rounded-xl px-3 py-2.5 text-center sm:text-left transition-colors {{ $tab === $kode ? 'bg-brand-700 text-white' : 'hover:bg-brand-50 text-gray-700' }}"

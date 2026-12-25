@@ -131,7 +131,7 @@
                 @include('beranda._stat', [
                     'label' => 'Konsistensi rujukan',
                     'nilai' => $mr ? ($mr['konsistensi_desimal'] === null ? '–' : $angka($mr['konsistensi_desimal'], 2)) : 'Belum diuji',
-                    'ket'   => $mr ? 'Run #' . $uji['reliabilitas']['run']->id . ' · ' . $mr['n'] . ' ulangan · Jaccard ' . ($mr['rata_jaccard_desimal'] === null ? '–' : $angka($mr['rata_jaccard_desimal'], 2)) : 'Jalankan uji reliabilitas',
+                    'ket'   => $mr ? 'Run #' . $uji['reliabilitas']['run']->id . ' · ' . $mr['n'] . ' ulangan · Jaccard ' . ($mr['rata_jaccard_desimal'] === null ? '–' : $angka($mr['rata_jaccard_desimal'], 2)) : 'Jalankan analisis konsistensi jawaban',
                     'href'  => route('pengujian.index', ['tab' => 'reliabilitas']),
                 ])
                 @include('beranda._stat', [
