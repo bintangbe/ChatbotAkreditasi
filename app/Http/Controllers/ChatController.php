@@ -23,13 +23,40 @@ class ChatController extends Controller
             // Penilaian jawaban (rating Likert) disembunyikan untuk semua peran.
             // Untuk menampilkannya lagi: $request->user()->hasRole(...self::PERAN_PENILAI)
             'bolehMenilai'  => false,
+            'sesiMilikSaya' => $this->sesiMilik($request->user()->id),
+            // Log lama belum mencatat session_id, jadi pemiliknya dikenali dari ID jawaban
+            'logMilikSaya'  => ChatLog::where('user_id', $request->user()->id)
+                ->where('sumber', ChatLog::SUMBER_CHAT)->whereNull('session_id')->pluck('id')->all(),
         ]);
+    }
+
+    /**
+     * ID percakapan (tanpa awalan "u{id}-") milik pengguna ini. Dipakai browser untuk memindahkan
+     * riwayat lama, yang dulu disimpan bersama untuk semua akun, hanya ke pemiliknya.
+     *
+     * @return list<string>
+     */
+    private function sesiMilik(int $userId): array
+    {
+        $awalan = 'u' . $userId . '-';
+
+        return ChatLog::where('user_id', $userId)->where('sumber', ChatLog::SUMBER_CHAT)
+            ->where('session_id', 'like', $awalan . 'sess-%')
+            ->distinct()->pluck('session_id')
+            ->map(fn ($s) => substr($s, strlen($awalan)))->values()->all();
     }
 
     public function sendMessage(Request $request, ChatbotService $chatbot)
     {
+        $maks = (int) config('chatbot.batas_chat.maks_karakter', 2000);
+        $data = $request->validate(['chatInput' => ['required', 'string', 'max:' . $maks]], [
+            'chatInput.required' => 'Pertanyaan wajib diisi.',
+            'chatInput.string'   => 'Pertanyaan harus berupa teks.',
+            'chatInput.max'      => "Pertanyaan maksimal {$maks} karakter.",
+        ]);
+
         $hasil = $chatbot->tanya(
-            (string) $request->input('chatInput', ''),
+            $data['chatInput'],
             $request->user()?->id,
             $this->sessionIdPercakapan($request),
         );
@@ -56,8 +83,8 @@ class ChatController extends Controller
      */
     private function sessionIdPercakapan(Request $request): string
     {
-        $dariBrowser = (string) $request->input('sessionId', '');
-        $sesi = preg_match('/^[A-Za-z0-9_-]{8,100}$/', $dariBrowser) ? $dariBrowser : session()->getId();
+        $dariBrowser = $request->input('sessionId');
+        $sesi = is_string($dariBrowser) && preg_match('/^[A-Za-z0-9_-]{8,100}$/', $dariBrowser) ? $dariBrowser : session()->getId();
 
         return 'u' . ($request->user()?->id ?? 0) . '-' . $sesi;
     }

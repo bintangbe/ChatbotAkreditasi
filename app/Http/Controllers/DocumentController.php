@@ -163,7 +163,7 @@ class DocumentController extends Controller implements HasMiddleware
         $notifikasi->diperbarui($data['edit_title'], $judulLama, (bool) $fileBaru, $request->user());
 
         return redirect()->route('dokumen.index')->with('sukses', 'Dokumen "' . $data['edit_title'] . '" berhasil diperbarui.'
-            . ($fileBaru ? ' Klik "Muat" agar chatbot memakai isi file yang baru.' : ''));
+            . ($document->statusBasis() === Document::BASIS_PERLU_ULANG ? ' Klik "Muat" agar chatbot memakai versi yang baru.' : ''));
     }
 
     /**

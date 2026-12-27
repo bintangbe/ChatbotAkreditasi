@@ -147,6 +147,7 @@ class PemuatDokumen
         $dokumen->forceFill([
             'md5_berkas'      => $md5,
             'md5_dimuat'      => $md5,
+            'nama_dimuat'     => $nama,
             'dimuat_pada'     => now(),
             'jumlah_potongan' => count($potongan),
             'galat_muat'      => null,

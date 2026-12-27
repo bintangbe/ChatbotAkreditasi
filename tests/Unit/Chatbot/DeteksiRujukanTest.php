@@ -46,6 +46,44 @@ class DeteksiRujukanTest extends TestCase
         $this->assertSame('', $sumber[0]['fallback']); // tidak ada gambar dari Google Drive
     }
 
+    /** Judul resmi yang diwajibkan prompt berbeda dari nama file; dulu tidak pernah tercatat. */
+    public function test_judul_resmi_semua_dokumen_terdeteksi(): void
+    {
+        $s = app(ChatbotService::class);
+        $metadata = new \App\Services\Chatbot\MetadataDokumen();
+
+        foreach (config('dokumen.resmi') as $doc => $kunci) {
+            $judul = $metadata->dari($doc . '.pdf', $kunci)['judul_dokumen'];
+            $teks = "Berdasarkan dokumen {$judul} (tahun standar 2025, Halaman: 9), berikut adalah";
+
+            $this->assertSame([$doc . ' hal. 9'], $s->detectRujukan($teks), $judul);
+            $this->assertSame([$kunci], array_column($s->extractSources($teks), 'fileId'), $judul);
+        }
+    }
+
+    /** Jawaban nyata uji akurasi versi Laravel: kode "1.5" tidak ditulis. */
+    public function test_judul_tanpa_kode_terdeteksi_sekali(): void
+    {
+        $s = app(ChatbotService::class);
+
+        $this->assertSame(['1_5_Standar_Dosen_Tendik hal. 7'], $s->detectRujukan('Berdasarkan dokumen Standar Dosen Tendik (tahun standar 2020, Halaman: 7), berikut'));
+        $this->assertCount(1, $s->extractSources('Berdasarkan dokumen 1.5 Standar Dosen Tendik (tahun standar 2020, Halaman: 7), berikut'));
+    }
+
+    public function test_bentuk_singkat_perban_tidak_tertukar(): void
+    {
+        $s = app(ChatbotService::class);
+        $p39 = 'Lampiran PerBAN-PT 39 2025 Kriteria Melampaui SN DIkti Prodi LAM Infokom hal. 32';
+        $p11 = 'Lampiran PerBAN-PT 11 2025 Standar Unggul LAM Infokom (1) hal. 2';
+
+        $this->assertSame([$p39], $s->detectRujukan('Peraturan BAN-PT No. 39 Tahun 2025 (Halaman: 32)'));
+        $this->assertSame([$p39], $s->detectRujukan('PerBAN-PT 39/2025 (Halaman: 32)'));
+        $this->assertSame([$p11, $p39], $s->detectRujukan(
+            'Peraturan BAN-PT Nomor 11 Tahun 2025 (Halaman: 2) dan Peraturan BAN-PT No. 39 Tahun 2025 tentang Kriteria LAM (Halaman: 32)'
+        ));
+        $this->assertSame([], $s->detectRujukan('Peraturan BAN-PT No. 5 Tahun 2024 (Halaman: 1)'));
+    }
+
     /** "Halaman: 8, 9" dulu hanya tercatat hal. 8 (chat_logs #231 dan #232). */
     public function test_beberapa_halaman_dalam_satu_kurung(): void
     {

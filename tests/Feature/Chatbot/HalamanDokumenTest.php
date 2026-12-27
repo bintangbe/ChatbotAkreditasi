@@ -108,6 +108,20 @@ class HalamanDokumenTest extends TestCase
         $this->assertSame(Document::BASIS_PERLU_ULANG, $d->statusBasis());
     }
 
+    public function test_ganti_judul_membuat_perlu_dimuat_ulang(): void
+    {
+        $this->dok->forceFill(['md5_dimuat' => md5(self::PDF), 'nama_dimuat' => $this->dok->file_name])->save();
+        $this->assertSame(Document::BASIS_DIMUAT, $this->dok->statusBasis());
+
+        $this->actingAs($this->pengguna('administrator'))
+            ->put(route('dokumen.update', $this->dok), ['edit_title' => 'Standar Sarpras Baru'])
+            ->assertRedirect(route('dokumen.index'));
+
+        $this->assertSame(Document::BASIS_PERLU_ULANG, $this->dok->fresh()->statusBasis());
+        // Sampai dimuat ulang, chatbot masih mengutip nama lama
+        $this->assertArrayHasKey('1_6_Standar_Sarpras_Pembelajaran', (new \App\Services\DaftarDokumen())->semua());
+    }
+
     public function test_muat_hanya_untuk_administrator(): void
     {
         $this->mock(PemuatDokumen::class)->shouldNotReceive('muat');

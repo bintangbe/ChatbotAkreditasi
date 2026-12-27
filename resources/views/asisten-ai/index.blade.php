@@ -409,7 +409,7 @@
 @push('scripts')
 <script>
     // Rating Likert di bawah jawaban (Analisis Relevansi Jawaban): hanya Kaprodi & Tim Akreditasi
-    window.SIAKRED_CHAT = { bolehMenilai: @json($bolehMenilai), urlRating: @json(route('chat.rating')) };
+    window.SIAKRED_CHAT = { bolehMenilai: @json($bolehMenilai), urlRating: @json(route('chat.rating')), userId: @json(auth()->id()), sesiMilikSaya: @json($sesiMilikSaya), logMilikSaya: @json($logMilikSaya) };
 </script>
 @verbatim
 <script>
@@ -422,7 +422,9 @@
     const csrfToken = document.querySelector('meta[name="csrf-token"]').content;
 
     // ===== RIWAYAT CHAT (disimpan di localStorage browser) =====
-    const STORE_KEY = 'akreditasi_chats';
+    // Satu kunci per akun, supaya riwayat tidak terlihat akun lain di komputer yang sama
+    const STORE_KEY_LAMA = 'akreditasi_chats';
+    const STORE_KEY = STORE_KEY_LAMA + '_u' + SIAKRED_CHAT.userId;
     const MAX_CHATS = 100;
     function newId() { return 'sess-' + crypto.randomUUID(); }
     function loadChats() {
@@ -432,6 +434,29 @@
     function saveChats() {
         try { localStorage.setItem(STORE_KEY, JSON.stringify(chats)); } catch (e) { console.warn(e); }
     }
+    // Riwayat lama dipakai bersama semua akun: pindahkan hanya percakapan yang tercatat milik akun ini
+    function pindahkanRiwayatLama() {
+        try {
+            const lama = JSON.parse(localStorage.getItem(STORE_KEY_LAMA));
+            if (!Array.isArray(lama)) return;
+            const sesi = new Set(SIAKRED_CHAT.sesiMilikSaya);
+            const log = new Set(SIAKRED_CHAT.logMilikSaya);
+            const milikSaya = function (c) {
+                return !!c && (sesi.has(c.id)
+                    || (Array.isArray(c.messages) && c.messages.some(function (m) { return m && log.has(m.logId); })));
+            };
+            const pindah = lama.filter(milikSaya);
+            if (!pindah.length) return;
+            const kini = loadChats();
+            const ada = new Set(kini.map(function (c) { return c.id; }));
+            const gabung = kini.concat(pindah.filter(function (c) { return !ada.has(c.id); }));
+            localStorage.setItem(STORE_KEY, JSON.stringify(gabung));
+            const sisa = lama.filter(function (c) { return !milikSaya(c); });
+            if (sisa.length) localStorage.setItem(STORE_KEY_LAMA, JSON.stringify(sisa));
+            else localStorage.removeItem(STORE_KEY_LAMA);
+        } catch (e) { console.warn(e); }
+    }
+    pindahkanRiwayatLama();
     let chats = loadChats();
     let currentId = newId();   // sekaligus dipakai sebagai sessionId (memori percakapan)
     let searchQuery = '';
@@ -1682,7 +1707,11 @@
             });
 
             const data = await response.json();
-            const reply = data.reply || 'Maaf, tidak ada respons dari asisten.';
+            // Permintaan ditolak server (terlalu panjang, terlalu sering, sesi habis): tampilkan alasannya
+            const alasan = response.status === 401 || response.status === 419
+                ? 'Sesi login berakhir. Muat ulang halaman, lalu masuk lagi.'
+                : (response.status === 422 || response.status === 429 ? data.message || null : null);
+            const reply = data.reply || alasan || 'Maaf, tidak ada respons dari asisten.';
             // Backend hanya menyertakan "chat_log_id" pada jawaban sukses; tanpa itu = gangguan sistem
             const isError = !response.ok || !Object.prototype.hasOwnProperty.call(data, 'chat_log_id');
             const aiIdx = addToChat(convId, isError
@@ -1690,7 +1719,7 @@
                 : { role: 'ai', text: reply, sources: data.sources || [], logId: data.chat_log_id || null });
             removeTypingIndicator();
             if (convId === currentId) {
-                if (isError) appendErrorMessage(null, aiIdx);
+                if (isError) appendErrorMessage(alasan, aiIdx);
                 else appendAiMessage(reply, data.sources, aiIdx);
             }
 

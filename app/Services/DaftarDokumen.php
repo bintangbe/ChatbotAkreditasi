@@ -30,10 +30,11 @@ class DaftarDokumen
         $daftar = config('dokumen.resmi', []);
 
         $dimuat = Document::whereNotNull('md5_dimuat')->whereNotNull('path_berkas')
-            ->orderBy('id')->get(['file_name', 'google_drive_id']);
+            ->orderBy('id')->get(['file_name', 'nama_dimuat', 'google_drive_id']);
 
         foreach ($dimuat as $d) {
-            $daftar[pathinfo($d->file_name, PATHINFO_FILENAME)] ??= $d->google_drive_id;
+            // Nama saat dimuat: judul inilah yang dikutip chatbot sampai dokumen dimuat ulang
+            $daftar[pathinfo($d->nama_dimuat ?? $d->file_name, PATHINFO_FILENAME)] ??= $d->google_drive_id;
         }
 
         return $daftar;

@@ -96,7 +96,7 @@
             <div class="bg-white border border-brand-100 rounded-2xl px-4 py-3">
                 <p class="text-sm text-gray-500">Konsistensi rujukan</p>
                 <p class="text-2xl font-bold text-brand-700 tabular-nums">{{ $metrik['konsistensi_desimal'] === null ? '–' : number_format($metrik['konsistensi_desimal'], 2, ',', '.') }}</p>
-                <p class="text-xs text-gray-400">ulangan dengan himpunan dokumen = mayoritas</p>
+                <p class="text-xs text-gray-400">jawaban berhasil dengan himpunan dokumen = mayoritas</p>
             </div>
             <div class="bg-white border border-brand-100 rounded-2xl px-4 py-3">
                 <p class="text-sm text-gray-500">Rata-rata kemiripan (Jaccard)</p>
@@ -106,7 +106,7 @@
             <div class="bg-white border border-brand-100 rounded-2xl px-4 py-3">
                 <p class="text-sm text-gray-500">Berhasil dijawab</p>
                 <p class="text-2xl font-bold text-brand-700 tabular-nums">{{ $metrik['sukses'] }}/{{ $metrik['n'] }}</p>
-                <p class="text-xs text-gray-400">sisanya error / timeout</p>
+                <p class="text-xs text-gray-400">error / timeout tidak ikut dihitung</p>
             </div>
             <div class="bg-white border border-brand-100 rounded-2xl px-4 py-3">
                 <p class="text-sm text-gray-500">Rata-rata waktu respons</p>
@@ -121,8 +121,8 @@
                     @foreach ($metrik['frekuensi'] as $doc => $jml)
                         <li class="grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto] items-center gap-3">
                             <span class="truncate" title="{{ $doc }}">{{ $doc }}</span>
-                            <span class="hidden sm:block h-2 rounded-full bg-brand-50 overflow-hidden"><span class="block h-full bg-brand-600" style="width: {{ round($jml / $metrik['n'] * 100) }}%"></span></span>
-                            <span class="tabular-nums text-gray-600">{{ $jml }}/{{ $metrik['n'] }} ({{ $pct($jml / $metrik['n'] * 100) }})</span>
+                            <span class="hidden sm:block h-2 rounded-full bg-brand-50 overflow-hidden"><span class="block h-full bg-brand-600" style="width: {{ round($jml / $metrik['sukses'] * 100) }}%"></span></span>
+                            <span class="tabular-nums text-gray-600">{{ $jml }}/{{ $metrik['sukses'] }} ({{ $pct($jml / $metrik['sukses'] * 100) }})</span>
                         </li>
                     @endforeach
                 </ul>
@@ -135,12 +135,12 @@
         <div class="overflow-x-auto pb-2">
             <div class="grid grid-flow-col auto-cols-[minmax(300px,1fr)] gap-3">
                 @foreach ($results as $i => $r)
-                    @php $sama = $metrik['sama_modal'][$i] ?? false; @endphp
+                    @php $sama = $metrik['sama_modal'][$i] ?? null; @endphp
                     <article class="bg-white border {{ $sama ? 'border-brand-100' : 'border-amber-300' }} rounded-2xl p-4 flex flex-col gap-2 text-sm">
                         <div class="flex items-center gap-2">
                             <span class="font-semibold">{{ $run->mode === 'parafrase' ? ($i === 0 ? 'Asli' : 'Parafrase ' . $i) : 'Ulangan ' . ($i + 1) }}</span>
                             <span class="text-gray-500 tabular-nums">{{ number_format($r->durasi_ms / 1000, 1, ',', '.') }} dtk</span>
-                            <span class="ml-auto text-xs font-medium border rounded-full px-2 py-0.5 {{ $sama ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-amber-50 text-amber-800 border-amber-200' }}">{{ $sama ? 'sama dgn mayoritas' : 'berbeda' }}</span>
+                            <span class="ml-auto text-xs font-medium border rounded-full px-2 py-0.5 {{ $sama ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-amber-50 text-amber-800 border-amber-200' }}">{{ $sama === null ? 'gagal, tidak dihitung' : ($sama ? 'sama dgn mayoritas' : 'berbeda') }}</span>
                         </div>
                         @if ($run->mode === 'parafrase')
                             <p class="text-gray-600 italic break-words">“{{ $r->pertanyaan_dikirim }}”</p>

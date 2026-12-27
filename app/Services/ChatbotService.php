@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\ChatLog;
 use App\Services\Chatbot\AgenAkreditasi;
+use App\Services\Chatbot\MetadataDokumen;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
@@ -26,7 +27,7 @@ class ChatbotService
 
     public const PESAN_GAGAL = 'Maaf, sistem sedang mengalami gangguan. Silakan coba beberapa saat lagi.';
 
-    public function __construct(private AgenAkreditasi $agen, private DaftarDokumen $daftar)
+    public function __construct(private AgenAkreditasi $agen, private DaftarDokumen $daftar, private MetadataDokumen $metadata)
     {
     }
 
@@ -293,6 +294,7 @@ class ChatbotService
      * dianggap setara, huruf besar/kecil diabaikan, dan "-" atau ")" di akhir
      * nama boleh ada atau tidak. Dengan begitu nama seperti
      * "5_2_Standar_Kemahasiswaan-" atau "… LAM Infokom (1)" tetap dikenali.
+     * Judul resmi (metadata judul_dokumen, yang wajib dipakai model) juga dikenali.
      *
      * @return list<array{doc: string, page: int, offset: int, panjang: int}> urut sesuai posisi di teks
      */
@@ -301,12 +303,11 @@ class ChatbotService
         $hasil = [];
 
         foreach (array_keys($daftar) as $doc) {
-            $bagian = preg_split('/[^A-Za-z0-9]+/', $doc, -1, PREG_SPLIT_NO_EMPTY);
-            if (!$bagian) {
+            $nama = $this->polaNama((string) $doc);
+            if ($nama === null) {
                 continue;
             }
 
-            $nama = implode('[^A-Za-z0-9]+', array_map(fn ($b) => preg_quote($b, '/'), $bagian));
             $pola = '/(?<![A-Za-z0-9])' . $nama . '\)?[-_\s]*(?:\.pdf)?\s*\([^)]*?Halaman:?\s*' . self::POLA_HALAMAN . '[^)]*\)/iu';
 
             if (preg_match_all($pola, $text, $matches, PREG_SET_ORDER | PREG_OFFSET_CAPTURE)) {
@@ -327,5 +328,30 @@ class ChatbotService
         usort($hasil, fn ($a, $b) => $a['offset'] <=> $b['offset']);
 
         return $hasil;
+    }
+
+    /**
+     * Pola regex semua nama yang mungkin ditulis model untuk satu dokumen: nama file, judul
+     * resmi dari MetadataDokumen, dan untuk PerBAN-PT juga bentuk singkatnya
+     * ("PerBAN-PT 39/2025", "Peraturan BAN-PT No. 39 Tahun 2025").
+     */
+    private function polaNama(string $doc): ?string
+    {
+        $pola = [];
+        $judul = $this->metadata->dari($doc . '.pdf', '')['judul_dokumen'];
+        // Model kadang menghilangkan kode di depan judul: "Standar Dosen Tendik" untuk "1.5 Standar Dosen Tendik"
+        foreach ([$doc, $judul, preg_replace('/^\d\.\d\s+(?=Standar\s)/', '', $judul)] as $nama) {
+            $bagian = preg_split('/[^A-Za-z0-9]+/', $nama, -1, PREG_SPLIT_NO_EMPTY);
+            if ($bagian) {
+                $pola[] = implode('[^A-Za-z0-9]+', array_map(fn ($b) => preg_quote($b, '/'), $bagian));
+            }
+        }
+
+        if (preg_match('/perban-?pt\s+(\d+)\s+(\d{4})/i', $doc, $m)) {
+            $pola[] = '(?:Peraturan\s+BAN|PerBAN)[-\s]*PT\s+(?:(?:No\.?|Nomor)\s*)?' . $m[1]
+                . '(?:\s*\/\s*|\s+(?:Tahun\s+)?)' . $m[2] . '(?:\s+tentang\s[^()\n]{1,150}?)?';
+        }
+
+        return $pola ? '(?:' . implode('|', array_unique($pola)) . ')' : null;
     }
 }

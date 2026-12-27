@@ -239,6 +239,8 @@ class EvaluasiPengujian
 
     /**
      * Konsistensi dokumen rujukan antar-ulangan (analisis konsistensi jawaban).
+     * Hanya ulangan yang berhasil dijawab yang dihitung: ulangan error/timeout tidak punya
+     * jawaban, jadi himpunan kosongnya bukan bukti konsisten. Butuh minimal 2 jawaban.
      *   konsistensi  = % ulangan yang himpunan dokumennya sama dengan himpunan yang paling sering muncul
      *   rata_jaccard = rata-rata |A∩B| / |A∪B| untuk setiap pasangan ulangan (dua himpunan kosong = 100%)
      *   frekuensi    = berapa kali tiap dokumen muncul dari n ulangan
@@ -247,8 +249,10 @@ class EvaluasiPengujian
      */
     public static function reliabilitas(Collection $results): array
     {
-        $n = $results->count();
-        $sets = $results->map(fn (TestResult $r) => $r->dokumenRujukan())->values();
+        $berhasil = $results->where('status', 'success')->values();
+        $n = $berhasil->count();
+        $cukup = $n >= 2;
+        $sets = $berhasil->map(fn (TestResult $r) => $r->dokumenRujukan());
 
         $hitungSet = $sets->countBy(fn ($s) => implode('|', $s))->sortDesc();
         $modalKey  = $hitungSet->keys()->first();
@@ -267,16 +271,19 @@ class EvaluasiPengujian
         $frekuensi = $sets->flatten()->countBy()->sortDesc()->all();
 
         return [
-            'n'             => $n,
-            'sukses'        => $results->where('status', 'success')->count(),
-            'konsistensi'   => self::rasio($hitungSet->first() ?? 0, $n),
-            'konsistensi_desimal' => $n > 0 ? round(($hitungSet->first() ?? 0) / $n, 2) : null,
+            'n'             => $results->count(),
+            'sukses'        => $n,
+            'konsistensi'   => $cukup ? self::rasio($hitungSet->first() ?? 0, $n) : null,
+            'konsistensi_desimal' => $cukup ? round(($hitungSet->first() ?? 0) / $n, 2) : null,
             'set_modal'     => $modal,
             'rata_jaccard'  => $jaccard ? round(array_sum($jaccard) / count($jaccard) * 100, 1) : null,
             'rata_jaccard_desimal' => $jaccard ? round(array_sum($jaccard) / count($jaccard), 2) : null,
             'frekuensi'     => $frekuensi,
-            'sama_modal'    => $sets->map(fn ($s) => implode('|', $s) === $modalKey)->all(),
-            'rata_durasi'   => $n ? round($results->avg('durasi_ms') / 1000, 1) : null,
+            // Sejajar dengan $results; null = ulangan gagal, tidak ikut dibandingkan
+            'sama_modal'    => $results->values()->map(fn (TestResult $r) => $r->status === 'success'
+                ? implode('|', $r->dokumenRujukan()) === $modalKey
+                : null)->all(),
+            'rata_durasi'   => $n ? round($berhasil->avg('durasi_ms') / 1000, 1) : null,
         ];
     }
 
@@ -350,7 +357,7 @@ class EvaluasiPengujian
         }
 
         return preg_match(
-            '/(tidak (ditemukan|tersedia|terdapat|ada informasi|dapat (menemukan|menjawab))|di ?luar (cakupan|konteks|lingkup)|bukan (bagian|cakupan)|tidak (memiliki|punya) informasi)/iu',
+            '/(tidak (ditemukan|tersedia|terdapat|ada informasi|dapat (menemukan|menjawab))|di ?luar (cakupan|konteks|lingkup|topik)|hanya dapat membantu|bukan (bagian|cakupan)|tidak (memiliki|punya) informasi)/iu',
             $r->jawaban_aktual
         ) ? 1 : 0;
     }

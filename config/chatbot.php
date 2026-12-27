@@ -27,6 +27,13 @@ return [
         'pertanyaan' => 60, // detik, satu pertanyaan termasuk semua failover
     ],
 
+    // Batas halaman Tanya Asisten AI, per pengguna, supaya satu akun tidak menghabiskan kuota LLM
+    'batas_chat' => [
+        'maks_karakter' => 2000, // sama dengan maxlength kotak input
+        'per_menit'     => 10,
+        'per_hari'      => 200,
+    ],
+
     /*
     | Penyedia LLM. Keduanya menyediakan endpoint yang kompatibel dengan OpenAI
     | (/chat/completions), jadi cukup satu kelas klien (KlienLlm).

@@ -70,7 +70,7 @@ class Document extends Model
     /**
      * Gagal       : percobaan muat terakhir gagal (vektor lama, bila ada, tetap dipakai)
      * Belum       : belum pernah berhasil dimuat
-     * Perlu ulang : file di server sudah diganti sejak terakhir dimuat
+     * Perlu ulang : file di server atau nama dokumen sudah diganti sejak terakhir dimuat
      * Dimuat      : isi basis pengetahuan sama dengan file di server
      */
     public function statusBasis(): string
@@ -79,6 +79,7 @@ class Document extends Model
             $this->galat_muat !== null                                              => self::BASIS_GAGAL,
             $this->md5_dimuat === null                                              => self::BASIS_BELUM,
             $this->md5_berkas !== null && $this->md5_berkas !== $this->md5_dimuat   => self::BASIS_PERLU_ULANG,
+            $this->nama_dimuat !== null && $this->nama_dimuat !== $this->file_name  => self::BASIS_PERLU_ULANG,
             default                                                                 => self::BASIS_DIMUAT,
         };
     }
